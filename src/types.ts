@@ -914,6 +914,8 @@ export interface HeroArcState {
 }
 
 export interface Book {
+  /** Private editable source plus immutable vector drawing appendix; preserved in backups. */
+  engineeringDocument?: import('./utils/engineeringHandoff').EngineeringBundle;
   /**
    * Приватне збереження (журнал #549): книга лежить лише на локальному сервері автора (Docker, services/private-store) і не
    * дзеркалиться в хмару; ШІ, PDF, медіатека й публікація для неї вимкнені. Немає поля — звичайна книга зі збереженням у хмарі.

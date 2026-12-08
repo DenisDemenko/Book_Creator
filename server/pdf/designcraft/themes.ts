@@ -16,7 +16,9 @@ export type BookDesignThemeId =
   | 'experimental-art'
   | 'skyfy'
   | 'studio-classic'
-  | 'studio-editorial';
+  | 'studio-editorial'
+  | 'dstu-technical'
+  | 'eu-technical';
 
 export type SemanticParagraphStyle =
   | 'Body'
@@ -284,6 +286,24 @@ export const BOOK_DESIGN_THEMES: Record<BookDesignThemeId, BookDesignTheme> = {
     }),
     variants: VARIANTS,
   },
+  'dstu-technical': {
+    id: 'dstu-technical', labelUk: 'ДСТУ України · технічний звіт', category: 'academic',
+    descriptionUk: 'Текстовий профіль ДСТУ 3008:2015. DejaVu Serif — доступна заміна Times New Roman, не сертифікована відповідність.',
+    recommendedFor: ['технічний звіт', 'пояснювальна записка'],
+    bodyFont: 'DejaVu Serif', headingFont: 'DejaVu Serif', monoFont: 'DejaVu Sans Mono',
+    bodyAlign: 'justify', chapterAlign: 'left', bodySizeDelta: 0, chapterSizeDelta: 0, sectionSizeDelta: 0,
+    paragraphIndentMultiplier: 1, paragraphSpacingMultiplier: 1, sceneBreak: '—', chapterNumberStyle: 'quiet',
+    chapterOpening: opening(), semanticStyles: semantic(), variants: VARIANTS,
+  },
+  'eu-technical': {
+    id: 'eu-technical', labelUk: 'ЄС · технічна документація', category: 'academic',
+    descriptionUk: 'Рекомендоване оформлення тексту; EN ISO 3098 регламентує технічні написи креслення окремо.',
+    recommendedFor: ['інженерна документація', 'технічний звіт'],
+    bodyFont: 'DejaVu Sans', headingFont: 'DejaVu Sans', monoFont: 'DejaVu Sans Mono',
+    bodyAlign: 'left', chapterAlign: 'left', bodySizeDelta: 0, chapterSizeDelta: 0, sectionSizeDelta: 0,
+    paragraphIndentMultiplier: 0, paragraphSpacingMultiplier: 1, sceneBreak: '—', chapterNumberStyle: 'technical',
+    chapterOpening: opening(), semanticStyles: semantic(), variants: VARIANTS,
+  },
   'academic-research': {
     id: 'academic-research', labelUk: 'Academic / Research', category: 'academic',
     descriptionUk: 'Дисциплінована наукова верстка: нумерація, виноски, цитати, таблиці та нейтральна ієрархія.',
@@ -414,6 +434,8 @@ export const BOOK_DESIGN_THEME_ORDER: readonly BookDesignThemeId[] = [
   'poetry-literary',
   'non-fiction',
   'academic-research',
+  'dstu-technical',
+  'eu-technical',
   'business-premium',
   'children',
   'graphic-story',
