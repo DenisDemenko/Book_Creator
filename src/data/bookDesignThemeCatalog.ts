@@ -18,7 +18,9 @@ export type BookDesignThemeId =
   | 'experimental-art'
   | 'skyfy'
   | 'studio-classic'
-  | 'studio-editorial';
+  | 'studio-editorial'
+  | 'dstu-technical'
+  | 'eu-technical';
 
 export type BookDesignThemeCategory =
   | 'fiction'
@@ -71,6 +73,8 @@ export const BOOK_DESIGN_THEME_CARDS: readonly BookDesignThemeCard[] = [
   { id: 'romance', label: 'Romance', taglineUk: 'М’яка емоційна система для листів, спогадів і внутрішньої мови.', category: 'genre-fiction', recommendedFor: ['романтика', 'любовний роман', 'сімейна сага'], preview: { chapterNumber: 'quiet', align: 'center', accent: 'serif', sceneBreak: '♡' } },
   { id: 'poetry-literary', label: 'Poetry / Literary', taglineUk: 'Білий простір, гнучкий ритм і сильна авторська пауза.', category: 'literary', recommendedFor: ['поезія', 'есе', 'літературна проза'], preview: { chapterNumber: 'quiet', align: 'center', accent: 'serif', sceneBreak: '⁂' } },
   { id: 'non-fiction', label: 'Non‑fiction', taglineUk: 'Чітка ієрархія, тези, приклади й зручне сканування сторінки.', category: 'non-fiction', recommendedFor: ['популярна наука', 'психологія', 'освітня книга', 'довідник'], preview: { chapterNumber: 'quiet', align: 'left', accent: 'sans', sceneBreak: '—' } },
+  { id: 'dstu-technical', label: 'ДСТУ України · технічний звіт', taglineUk: 'ДСТУ 3008:2015: Times New Roman 14 пт, 1,5 інтервал. PDF DesignCraft використовує доступний DejaVu Serif — перевірте фактичний шрифт перед затвердженням.', category: 'academic', recommendedFor: ['технічний звіт', 'пояснювальна записка'], preview: { chapterNumber: 'quiet', align: 'left', accent: 'serif', sceneBreak: '—' } },
+  { id: 'eu-technical', label: 'ЄС · технічна документація', taglineUk: 'Рекомендований нейтральний профіль A4, 11 пт sans-serif. EN ISO 3098 стосується написів креслень, а не універсального шрифту тексту.', category: 'academic', recommendedFor: ['інженерна документація', 'технічний звіт'], preview: { chapterNumber: 'technical', align: 'left', accent: 'sans', sceneBreak: '—' } },
   { id: 'academic-research', label: 'Academic / Research', taglineUk: 'Нумерація, цитати, виноски та дисциплінована академічна подача.', category: 'academic', recommendedFor: ['дослідження', 'монографія', 'навчальний посібник'], preview: { chapterNumber: 'quiet', align: 'left', accent: 'serif', sceneBreak: '§' } },
   { id: 'business-premium', label: 'Business / Premium', taglineUk: 'Преміальна executive-подача з кейсами та ключовими ідеями.', category: 'non-fiction', recommendedFor: ['бізнес', 'менеджмент', 'стартапи', 'self-development'], preview: { chapterNumber: 'display', align: 'left', accent: 'sans', sceneBreak: '—' } },
   { id: 'children', label: 'Children', taglineUk: 'Великий дружній набір, короткі рядки та більше місця для ілюстрацій.', category: 'children', recommendedFor: ['дитяча книга', 'раннє читання', 'освітня історія'], preview: { chapterNumber: 'display', align: 'center', accent: 'sans', sceneBreak: '✦' } },
@@ -192,6 +196,15 @@ export function applyBookDesignTheme<T extends { designTheme?: 'classic' | 'edit
     bookDesignThemeId: themeId,
     ...(card?.novaDesignTheme ? { designTheme: card.novaDesignTheme } : {}),
   };
+  if (themeId === 'dstu-technical' || themeId === 'eu-technical') {
+    const current = layoutConfig as Partial<Book['layoutConfig']>;
+    const uk = themeId === 'dstu-technical';
+    Object.assign(next, {
+      formatPreset: 'A4', pageWidthMm: 210, pageHeightMm: 297, designTheme: 'classic',
+      ...(current.margins ? { margins: { ...current.margins, topMm: 20, bottomMm: 20, insideMm: uk ? 25 : 20, outsideMm: uk ? 10 : 20, mirrored: false, bleedMm: 0 } } : {}),
+      ...(current.typography ? { typography: { ...current.typography, bodyFont: uk ? 'Times New Roman' : 'DejaVu Sans', headingsFont: uk ? 'Times New Roman' : 'DejaVu Sans', fontSizePt: uk ? 14 : 11, lineHeight: uk ? 1.5 : 1.25, firstLineIndentMm: uk ? 12.5 : 0, paragraphSpacingMm: uk ? 0 : 2, textAlign: uk ? 'justify' : 'left', showHeaders: false, pageNumberPosition: 'top-right' } } : {}),
+    });
+  }
   // Вибір вбудованого шаблону скасовує власний (імпортований з DesignCraft). Фони блоків лишаються:
   // вони діють поверх будь-якого шаблону.
   delete (next as { customDesignTheme?: unknown }).customDesignTheme;

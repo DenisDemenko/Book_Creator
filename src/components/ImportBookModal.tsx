@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   FolderOpen,
   X,
@@ -12,7 +12,9 @@ import {
 } from 'lucide-react';
 import { Book, UserRole } from '../types';
 import { hasPermission } from '../utils/rbac';
-import { readBookBackupZip, BookBackupError, BookBackupManifest } from '../utils/bookBackup';
+import { readBookBackupZip, BookBackupManifest } from '../utils/bookBackup';
+import {importEngineeringDocument} from '../utils/importEngineeringDocument';
+import {readStagedEngineering,clearStagedEngineering} from '../utils/engineeringHandoff';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface ImportBookModalProps {
@@ -40,6 +42,17 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
 
   const allowed = hasPermission(currentRole, 'canImportBook');
 
+  const stagedId=useRef<string|null>(null);
+  useEffect(()=>{
+    if(!isOpen||!allowed)return;
+    const id=new URLSearchParams(window.location.search).get('engineering');
+    if(!id)return;
+    stagedId.current=id;
+    setFileName('FusionLab-document.flengineering');setStage('loading');
+    let cancelled=false;
+    void readStagedEngineering(id).then(json=>importEngineeringDocument(new Blob([json]),currentRole)).then(book=>{if(!cancelled){setPendingBook(book);setManifest(null);setStage('preview');}}).catch(error=>{if(!cancelled){setErrorMessage(error instanceof Error?error.message:String(error));setStage('error');}});
+    return ()=>{cancelled=true;};
+  },[isOpen,allowed,currentRole]);
   if (!isOpen) return null;
 
   const reset = () => {
@@ -60,13 +73,13 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
     setFileName(file.name);
     setStage('loading');
     try {
-      const { book, manifest: m } = await readBookBackupZip(file);
+      const { book, manifest: m } = /\.flengineering$/i.test(file.name) ? {book:await importEngineeringDocument(file,currentRole),manifest:null} : await readBookBackupZip(file);
       setPendingBook(book);
       setManifest(m);
       setStage('preview');
     } catch (err) {
       const message =
-        err instanceof BookBackupError
+        err instanceof Error
           ? err.message
           : t('importBookModal.unknownError');
       setErrorMessage(message);
@@ -86,7 +99,8 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
   };
 
   const handleConfirm = () => {
-    if (!pendingBook) return;
+    if (!pendingBook || !allowed) return;
+    if(stagedId.current){void clearStagedEngineering(stagedId.current).catch(()=>{});const url=new URL(window.location.href);url.searchParams.delete('engineering');window.history.replaceState({},'',url.toString());stagedId.current=null;}
     onImportBook(pendingBook, manifest);
     reset();
     onClose();
@@ -139,11 +153,11 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
             >
               <UploadCloud className="w-9 h-9 text-cyan-400" />
               <p className="text-slate-200 font-semibold text-center">{t('importBookModal.dropHint')}</p>
-              <p className="text-slate-500 text-center">{t('importBookModal.dropSubHint')}</p>
+              <p className="text-slate-500 text-center">{t('importBookModal.dropSubHint')} · Fusion Lab .flengineering</p>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".zip,application/zip"
+                accept=".zip,application/zip,.flengineering,application/json"
                 className="hidden"
                 onChange={handleInputChange}
               />

@@ -20,6 +20,7 @@ import { ExpressStartView } from './components/ExpressStartView';
 import type { ExpressTrackId } from './data/expressTracks';
 import type { InstructionBookCreationPayload } from './components/InstructionBuilderView';
 import { DiagnosticsView } from './components/DiagnosticsView';
+import { EngineeringDocumentPanel } from './components/EngineeringDocumentPanel';
 import { EditorView, type PromptConstructorRequest } from './components/EditorView';
 import { MasteryFrameworkView } from './components/MasteryFrameworkView';
 import { SunLightingProvider } from './context/SunLightingContext';
@@ -83,7 +84,7 @@ import { useRealtimeSync } from './hooks/useRealtimeSync';
 import { estimatePageCount, calculateWordCount } from './utils/helpers';
 import { buildBookFromInstructionPayload } from './utils/instructionBook';
 import { appendTextToChapterEnd } from './utils/bookText';
-import { canAccessTab, canOpenAdminPanel, getDefaultTabForRole, getRoleInfo } from './utils/rbac';
+import { canAccessTab, canOpenAdminPanel, getDefaultTabForRole, getRoleInfo, hasPermission } from './utils/rbac';
 import { diffSectionChange, applySectionPatch, type SectionPatch } from './utils/bookDiff';
 import { exportBookToBackupZip, BookBackupManifest } from './utils/bookBackup';
 import {
@@ -475,6 +476,8 @@ function StudioApp() {
 
   // Вхід із головної маркетплейсу в конкретний розділ Студії: `?open=<слаг>`
   // та `?idea=<задум>` (розбір — utils/studioEntry.ts), а також давня адреса
+  useEffect(()=>{if(!auth.loading&&!auth.isGuest&&auth.user&&hasPermission(currentRole,'canImportBook')&&entrySearch.has('engineering'))setIsImportBookModalOpen(true);},[auth.loading,auth.isGuest,auth.user?.id,currentRole]);
+
   // `?create=book` від кнопки «Створити книгу за 5 хвилин». Маркетплейс не
   // знає ні книги, ні вкладки — він передає намір, а рішення ухвалює Студія;
   // саме тому тут той самий механізм, що вже був для `?create=book`.
@@ -1608,7 +1611,7 @@ function StudioApp() {
       importedBook.version
     );
 
-    setSaveToast(`Книгу «${importedBook.title}» успішно відкрито з ZIP!`);
+    setSaveToast(importedBook.engineeringDocument ? `Документ «${importedBook.title}» відкрито для редагування.` : `Книгу «${importedBook.title}» успішно відкрито з ZIP!`);
     setTimeout(() => setSaveToast(null), 4000);
     setCurrentTab(importedBook.chapters.length > 0 ? 'editor' : 'start');
   };
@@ -2549,7 +2552,8 @@ function StudioApp() {
           />
         )}
 
-        {currentTab === 'editor' && (
+        {currentTab === 'editor' && (<>
+          <EngineeringDocumentPanel book={book} onUpdate={handleUpdateBook} canEditLayout={!book.accessRestricted && hasPermission(currentRole,'canEditLayout')}/>
           <EditorView
             book={book}
             grabfusionCharacterId={book.id === routedBookId ? grabfusionCharacterId : undefined}
@@ -2581,7 +2585,7 @@ function StudioApp() {
               setIsQuickAiOpen(true);
             }}
           />
-        )}
+        </>)}
 
         {currentTab === 'dashboard' && (
           <DashboardView

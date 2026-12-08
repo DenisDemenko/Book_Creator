@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileCheck2, RefreshCw, TriangleAlert } from 'lucide-react';
+import { EngineeringAppendixPanel } from './EngineeringAppendixPanel';
+import { base64ToBytes } from '../../utils/engineeringHandoff';
 import type { Book } from '../../types';
 import type { PaginationResult } from '../../utils/canonicalPageMap';
 
@@ -27,6 +29,8 @@ export const AuthoritativePdfPreview: React.FC<AuthoritativePdfPreviewProps> = (
   const [engines, setEngines] = useState<EngineOption[]>([]);
   const [engineId, setEngineId] = useState('nova');
   const [format, setFormat] = useState<PreviewFormat>('digital');
+  const initialAppendix=useMemo(()=>book.engineeringDocument?{name:'FusionLab-drawing.pdf',bytes:base64ToBytes(book.engineeringDocument.pdfBase64)}:undefined,[book.engineeringDocument]);
+  const [pdfBlob,setPdfBlob]=useState<Blob|null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [mappingLevel, setMappingLevel] = useState<string>('physical-only');
@@ -115,6 +119,7 @@ export const AuthoritativePdfPreview: React.FC<AuthoritativePdfPreviewProps> = (
       const nextUrl = URL.createObjectURL(blob);
       if (currentUrl.current) URL.revokeObjectURL(currentUrl.current);
       currentUrl.current = nextUrl;
+      setPdfBlob(blob);
       setPdfUrl(nextUrl);
 
       const pdfPageCount = Number(response.headers.get('X-Pdf-Pages') || 0) || null;
@@ -276,6 +281,7 @@ export const AuthoritativePdfPreview: React.FC<AuthoritativePdfPreviewProps> = (
           </object>
         </div>
       )}
+      <EngineeringAppendixPanel key={book.id} basePdf={pdfBlob} basePages={pageCount} ready={!!pdfUrl && !stale && format==='digital' && authoritative && !rendering} initialAppendix={initialAppendix}/>
     </section>
   );
 };
