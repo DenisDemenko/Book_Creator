@@ -30,7 +30,7 @@ export function registerTableAiBillingRoutes(app: Express) {
       const { firebaseUid, jobKey } = req.body || {};
       const action = req.params.action;
       if (action === 'engines') {
-        const { editions } = await constructorImageQuotes('1K');
+        const { editions } = await constructorImageQuotes('1K', '1:1', req.body?.roomCatalog === true ? {} : undefined);
         return res.json({ engines: editions });
       }
       if (!['access', 'reserve', 'settle', 'release', 'generate'].includes(String(action)) || typeof firebaseUid !== 'string' || !firebaseUid.length || firebaseUid.length > 128)

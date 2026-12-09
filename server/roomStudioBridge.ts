@@ -189,7 +189,10 @@ export function registerRoomStudioBridge(app: Express) {
       );
       const isNanoAdmin = user.role === "admin" || req.body.marketplaceRoomAdmin === true;
       const nanoBilling = isNanoAdmin ? "admin" : await hasPaidConstructorPlan(user.id) ? "credits" : "subscription";
-      const engines = access.editions.filter((engine) => engine.available && (externalBilling || engine.id !== "gpt-image")).map((engine) => ({
+      const engines = access.editions.filter((engine) =>
+        (engine.available || (action === "quote" && engine.id === NANO_BANANA_3_ENGINE)) &&
+        (externalBilling || engine.id !== "gpt-image"),
+      ).map((engine) => ({
         ...engine,
         credits: (engine.id === NANO_BANANA_3_ENGINE && isNanoAdmin) ||
           (!externalBilling && user.role === "admin") ? 0 : engine.credits,

@@ -145,6 +145,27 @@ test('Nano Banana 3 denies free accounts and lets verified admins render without
   }
 });
 
+test('Nano Banana 3 is visible in room quotes when its Google model is unavailable', async () => {
+  const client = { models: { get: async ({ model }) => {
+    if (model === 'gemini-nano-banana-3') throw Error('Model unavailable');
+    return { supportedActions: ['generateContent'] };
+  } } };
+  const f = fixture({ getGeminiClients: async () => [client], role: 'admin' });
+  try {
+    const options = { externalBilling: true, imageSize: '1K', aspectRatio: '1:1' };
+    const { data } = await f.request('quote', options);
+    const engine = data.engines.find(({ id }) => id === 'nano-banana-3');
+    assert.equal(engine.available, false);
+    const blocked = await f.request('generate', { ...options, engine: engine.id, quoteHash: engine.quoteHash,
+      maxCredits: 0, billingMode: 'admin', jobKey: 'room:' + randomUUID(),
+      prompt: 'Interior', references: ['data:image/png;base64,iVBORw0KGgo='] });
+    assert.equal(blocked.code, 409);
+    assert.equal(f.calls(), 0);
+  } finally {
+    f.db.close();
+  }
+});
+
 test('a revoked Gemini key blocks a previously quoted render and leaves other engines available', async () => {
   let currentClient = { models: { get: async () => ({}) } };
   const f = fixture({ getGeminiClients: async () => [currentClient] });

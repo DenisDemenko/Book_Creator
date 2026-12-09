@@ -86,6 +86,21 @@ test('active subscriber reserves then settles the exact Studio catalog price, id
   assert.equal(f.wallet.getBalance('studio-user').reserved, 0);
   assert.equal(f.wallet.listLedger('studio-user').filter(r => r.kind === 'charge').length, 1); f.db.close();
 });
+test('public catalog includes Nano Banana 3 only for the room scope', async () => {
+  const f = fixture();
+  try {
+    for (const roomCatalog of [undefined, 'true', true]) {
+      const { code, body } = await f.request('engines', { roomCatalog });
+      assert.equal(code, 200);
+      assert.equal(body.engines.some(({ id }) => id === 'nano-banana-3'), roomCatalog === true);
+    }
+    assert.equal((await f.request('engines', { roomCatalog: true, key: 'wrong' })).code, 403);
+    assert.equal(f.providerCalls(), 0);
+  } finally {
+    f.db.close();
+  }
+});
+
 test('Room Studio Nano Banana 3 requires a paid subscription and reserves the quoted price', async () => {
   const request = { engine: 'nano-banana-3', roomRender: true, imageSize: '2K', aspectRatio: '16:9',
     outputFormat: 'png', thinkingLevel: 'high', quoteHash: '2K/16:9/png/high' };
