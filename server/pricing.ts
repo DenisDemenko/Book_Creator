@@ -58,7 +58,8 @@ export const IMAGE_PRICING: Record<string, ImagePriceTable> = {
   [NANO_BANANA_3_ENGINE]: {
     modelId: NANO_BANANA_3_MODEL,
     label: 'Nano Banana 3',
-    perImageUsd: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113, '8K': 0.3402 },
+    // The 4K headline is rounded. The listed 3,780 tokens at $30/M cost $0.1134.
+    perImageUsd: { '1K': 0.0336, '2K': 0.0504, '4K': 0.1134, '8K': 0.3402 },
   },
   'nano-banana-2-lite': {
     modelId: 'gemini-3.1-flash-lite-image',

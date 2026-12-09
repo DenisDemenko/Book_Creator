@@ -17,7 +17,7 @@ const t=(n:string,c:boolean,e='')=>{c?pass++:fail++;console.log(`${c?'  ✓':'  
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 console.log('Nano Banana 3 · Gemini Interactions API:');
-for (const [size, expected] of [['1K', 44], ['2K', 66], ['4K', 147], ['8K', 443]] as const) {
+for (const [size, expected] of [['1K', 44], ['2K', 66], ['4K', 148], ['8K', 443]] as const) {
   t(size + ': націнка 30% за базового курсу AI-балів', creditsForConstructorMarkup(priceForImage('nano-banana-3', size)) === expected);
 }
 {
