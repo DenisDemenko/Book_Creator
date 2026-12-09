@@ -21,6 +21,7 @@ import { hasPaidConstructorPlan } from "./tableAiBilling";
 import { TableImageError } from "./tableAiGeneration";
 import { creditsEnabled, syncCredits } from "./creditGate";
 import { generateImage } from "./aiCore";
+import { validateRoomNanoReferences } from "./roomNanoImageEdit";
 import { recognizeRoomPlan } from "./roomPlanRecognition";
 import { readAsset, assetIdFromUrl } from "./media/mediaLibraryStore";
 async function storedImage(result: any, ownerId: string) {
@@ -181,6 +182,25 @@ export function registerRoomStudioBridge(app: Express) {
         return res
           .status(503)
           .json({ error: "Облік AI-балів тимчасово вимкнено." });
+      const operation = req.body.operation;
+      if (operation !== undefined &&
+          (!externalBilling || (operation !== "mask-edit" && operation !== "upscale")))
+        return res.status(400).json({ error: "Некоректна операція Nano Banana 3." });
+      if ((operation === "mask-edit" && !["1K", "2K"].includes(req.body.imageSize)) ||
+          (operation === "upscale" && !["2K", "4K", "8K"].includes(req.body.imageSize)))
+        return res.status(400).json({ error: "Оберіть підтримувану роздільну здатність." });
+      if (operation) {
+        const refs = req.body.references;
+        if (!Array.isArray(refs) || refs.length !== (operation === "mask-edit" ? 2 : 1) ||
+            refs.some((ref: unknown) => typeof ref !== "string" || ref.length > 4_000_000))
+          return res.status(400).json({ error: "Додайте PNG-зображення для цієї операції." });
+        // Validate the same bytes during quoting and bind them to this quote.
+        try {
+          validateRoomNanoReferences(operation, refs, req.body.imageSize);
+        } catch (error) {
+          return res.status(400).json({ error: error instanceof Error ? error.message : "Некоректний PNG." });
+        }
+      }
       const balance = externalBilling ? null : await syncCredits(user.id);
       const aspectRatio = req.body.aspectRatio || "1:1";
       const access = await constructorImageQuotes(
@@ -197,8 +217,14 @@ export function registerRoomStudioBridge(app: Express) {
         credits: (engine.id === NANO_BANANA_3_ENGINE && isNanoAdmin) ||
           (!externalBilling && user.role === "admin") ? 0 : engine.credits,
         ...(engine.id === NANO_BANANA_3_ENGINE && { billingMode: nanoBilling }),
-        quoteHash: externalBilling ? engine.quoteHash : digest({ id: engine.id, model: engine.modelId, size: engine.imageSize, usd: engine.costUsd }),
-        referenceInputs: ["image-reference"],
+        quoteHash: operation ? digest({ quote: engine.quoteHash, references: req.body.references }) :
+          externalBilling ? engine.quoteHash :
+            digest({ id: engine.id, model: engine.modelId, size: engine.imageSize, usd: engine.costUsd }),
+        referenceInputs: operation === "mask-edit" ? ["base-image", "mask"] :
+          operation === "upscale" ? ["base-image"] : ["image-reference"],
+        ...(engine.id === NANO_BANANA_3_ENGINE && externalBilling && {
+          operations: ["mask-edit", "upscale"],
+        }),
         qualifiedStrict: false,
       }));
       if (action === "quote") {
@@ -226,7 +252,9 @@ export function registerRoomStudioBridge(app: Express) {
         typeof b.jobKey !== "string" ||
         !/^room:[a-f0-9-]{36}$/.test(b.jobKey) ||
         typeof b.prompt !== "string" ||
-        b.prompt.length > 50000 ||
+        b.prompt.length > (operation === "mask-edit" ? 2000 : 50000) ||
+        (operation === "mask-edit" && !b.prompt.trim()) ||
+        (operation === "upscale" && (b.prompt.trim() || b.negativePrompt)) ||
         !Array.isArray(b.references) ||
         b.references.length < 1 ||
         b.references.length > engine.maxReferenceImages ||
@@ -236,7 +264,9 @@ export function registerRoomStudioBridge(app: Express) {
             !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ||
             v.length > 4_000_000,
         ) ||
-        !["16:9", "4:3", "1:1", "3:4", "9:16", ...(isNano ? ["3:2", "2:3", "21:9"] : [])].includes(b.aspectRatio) ||
+        (operation !== "upscale" &&
+          !["16:9", "4:3", "1:1", "3:4", "9:16", ...(isNano ? ["3:2", "2:3", "21:9"] : [])].includes(b.aspectRatio)) ||
+        (operation === "mask-edit" && String(b.negativePrompt || "").length > 1000) ||
         (isNano && b.references.reduce((sum: number, reference: string) => sum + reference.length, 0) > 18_000_000)
       )
         return res.status(400).json({ error: "Некоректний знімок кімнати." });
@@ -316,7 +346,7 @@ export function registerRoomStudioBridge(app: Express) {
           constructorRender: {
             externallyBilled: externalBilling,
             generate: () => generateConstructorImage(engine, access, {
-              prompt: b.prompt, aspectRatio: b.aspectRatio, references: b.references,
+              prompt: b.prompt, aspectRatio, references: b.references,
               negativePrompt: String(b.negativePrompt || "").slice(0, 4000),
             }),
           },
@@ -335,7 +365,7 @@ export function registerRoomStudioBridge(app: Express) {
               isGuest: false,
             },
           },
-          label: "Fusion Room Studio · " + b.jobKey,
+          label: "Fusion Room Studio · " + (operation ? operation + " · " : "") + b.jobKey,
         });
         db.prepare(
           "UPDATE room_image_jobs SET status=?,result=? WHERE job_key=?",

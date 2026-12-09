@@ -63,6 +63,18 @@ for (const [size, expected] of [['1K', 44], ['2K', 66], ['4K', 148], ['8K', 443]
       result.tokenUsage?.input === 400 && result.tokenUsage.output === 1130 && result.tokenUsage.image === 1120 &&
       result.tokenUsage.thinking === 30 && result.tokenUsage.total === 1560);
     t('токени зображення та міркування тарифікуються окремо', Math.abs((nanoBanana3TokenCost(result.tokenUsage!) ?? 0) - 0.0345) < 1e-9);
+    await generateImage(ai, { ...options, prompt: '', imageSize: '4K', roomNanoOperation: 'upscale',
+      referenceImageUrls: [...options.referenceImageUrls] });
+    const upscale = capture?.body;
+    t('апскейл передає лише зображення та окрему операцію', upscale.input.length === 1 &&
+      upscale.input[0].type === 'image' && upscale.generation_config.image_config.task === 'upscale' &&
+      !('thinking_level' in upscale.generation_config) && !('aspect_ratio' in upscale.response_format));
+    await generateImage(ai, { ...options, imageSize: '2K', roomNanoOperation: 'mask-edit',
+      referenceImageUrls: [...options.referenceImageUrls, ...options.referenceImageUrls] });
+    const masked = capture?.body;
+    t('правка позначає джерело і маску в SDK-запиті', masked.input[0].annotations[0].reference_type === 'base_image' &&
+      masked.input[1].annotations[0].reference_type === 'mask' && masked.input[2].type === 'text' &&
+      masked.response_format.mime_type === 'image/png' && masked.store === false);
     withImage = false;
     try {
       await generateImage(ai, { engine: options.engine, prompt: options.prompt });
