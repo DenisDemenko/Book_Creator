@@ -45,6 +45,8 @@ import {
   generateImage as generateImageRaw,
   saveGeneratedImage,
   resolveEngine as resolveImageEngine,
+  resolveImageSize,
+  ImageGenerationError,
   type GeneratedImageResult,
 } from './imageGeneration';
 import {
@@ -62,7 +64,7 @@ import { platformKeyFor } from './platformKeys';
 import { createRoomGeminiImageAccess } from './roomGeminiImageAccess';
 import { beginImage, beginVideo, type ImageCreditJob } from './creditGate';
 import { checkChatQuota } from './subscriptions';
-import { priceForImage, priceForTextEngine, priceForVideo } from './pricing';
+import { nanoBanana3TokenCost, priceForImage, priceForTextEngine, priceForVideo, type ImageTokenUsage } from './pricing';
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.7-flash';
 
@@ -186,7 +188,8 @@ export async function logImageUsage(
   engineId: string,
   modelId: string,
   imageSize: string,
-  success: boolean
+  success: boolean,
+  imageTokenUsage?: ImageTokenUsage,
 ): Promise<void> {
   const principal = ctx.req?.principal;
   try {
@@ -200,7 +203,9 @@ export async function logImageUsage(
       engineId,
       modelId,
       imageSize,
-      costUsd: success ? priceForImage(engineId, imageSize, modelId) : 0,
+      imageTokenUsage,
+      costUsd: (imageTokenUsage && nanoBanana3TokenCost(imageTokenUsage))
+        ?? (success ? priceForImage(engineId, imageSize, modelId) : 0),
       context: ctx.label,
       bookId: ctx.bookId,
       success,
@@ -636,7 +641,7 @@ async function saveImageForOwner(
       model: modelId,
       actor: `ai:${modelId}`,
       ai: { used: true, provider: resolveImageEngine(p.engine).provider, model: modelId, generationId: null, promptReference: null,
-        settings: { imageSize: resolveImageEngine(p.engine).maxSize === '1K' ? '1K' : p.imageSize === '1K' || p.imageSize === '4K' ? p.imageSize : '2K', ...(p.aspectRatio ? { aspectRatio: p.aspectRatio } : {}), ...(p.quality ? { quality: p.quality } : {}) } },
+        settings: { imageSize: resolveImageSize(resolveImageEngine(p.engine), p.imageSize), ...(p.aspectRatio ? { aspectRatio: p.aspectRatio } : {}), ...(p.quality ? { quality: p.quality } : {}) } },
     });
     return { url: asset.url, filename: asset.filename, bytes: asset.sizeBytes };
   } catch (err) {
@@ -659,16 +664,17 @@ export async function generateImage(p: GenerateImageParams): Promise<{
   engineId: string;
   engineLabel: string;
   modelId: string;
-  maxSize: '1K' | '2K' | '4K';
+  maxSize: GeneratedImageResult['engine']['maxSize'];
   aspectRatio: string;
 }> {
   const ctx: UsageLogCtx = { req: p.req, label: p.label, bookId: p.bookId };
   // Гаманець AI-балів: резерв ДО виклику провайдера. Немає балів чи ціни —
   // ImageCreditsError (402) одразу, без очікування генерації й без списання.
   const planned = resolveImageEngine(p.engine);
-  const plannedSize = planned.maxSize === '1K' ? '1K' : p.imageSize === '1K' || p.imageSize === '4K' ? p.imageSize : '2K';
+  const plannedSize = resolveImageSize(planned, p.imageSize);
   const creditJob: ImageCreditJob | null = p.constructorRender?.externallyBilled
     ? null : await beginImage(p.req, planned.id, planned.modelId, plannedSize);
+  let tokenUsage: ImageTokenUsage | undefined;
   try {
     // Ключ платформи, а не того, хто викликає: коди провайдерів вводить
     // лише адміністратор, і Nova обслуговує ним усіх авторів. Помилка
@@ -705,12 +711,13 @@ export async function generateImage(p: GenerateImageParams): Promise<{
       outputFormat: p.outputFormat,
       apiKeyOverride,
     });
+    tokenUsage = generated.tokenUsage;
     const saved = await saveImageForOwner(p, generated.buffer, generated.mimeType, generated.modelId);
     // Той самий діапазон, що й у imageGeneration.ts: 4K не згортаємо до 2K,
     // інакше тариф і usage_log брехали б про фактичний розмір генерації.
     const sizeLabel =
-      generated.engine.maxSize === '1K' ? '1K' : p.imageSize === '1K' || p.imageSize === '4K' ? p.imageSize : '2K';
-    await logImageUsage(ctx, generated.engine.id, generated.modelId, sizeLabel, true);
+      resolveImageSize(generated.engine, p.imageSize);
+    await logImageUsage(ctx, generated.engine.id, generated.modelId, sizeLabel, true, tokenUsage);
     creditJob?.settle(generated.engine.id, generated.modelId, sizeLabel);
     return {
       url: saved.url,
@@ -728,13 +735,14 @@ export async function generateImage(p: GenerateImageParams): Promise<{
     creditJob?.release(`збій генерації: ${err?.kind || 'unknown'}`);
     const failedEngine = resolveImageEngine(p.engine);
     const sizeLabel =
-      failedEngine.maxSize === '1K' ? '1K' : p.imageSize === '1K' || p.imageSize === '4K' ? p.imageSize : '2K';
+      resolveImageSize(failedEngine, p.imageSize);
     await logImageUsage(
-      { req: p.req, label: `Невдала спроба (${err?.kind || 'unknown'})`, bookId: p.bookId },
+      { req: p.req, label: `${p.label} · невдала спроба (${err?.kind || 'unknown'})`, bookId: p.bookId },
       failedEngine.id,
       failedEngine.modelId,
       sizeLabel,
-      false
+      false,
+      tokenUsage ?? (err instanceof ImageGenerationError ? err.tokenUsage : undefined),
     );
     throw err;
   }

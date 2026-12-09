@@ -12,7 +12,7 @@ fs.mkdirSync(DIR, { recursive: true });
 
 import assert from 'node:assert/strict';
 import express from 'express';
-const { initStore, saveUser, __resetCacheForTests } = await import('../server/store.ts');
+const { initStore, recordUsage, saveUser, __resetCacheForTests } = await import('../server/store.ts');
 const { __dropDatabaseForTests } = await import('../server/db.ts');
 const admin = await import('../server/adminRoutes.ts');
 const { applyTaxRegime } = await import('../server/subscriptions.ts');
@@ -100,10 +100,29 @@ async function main() {
     assert.equal(u.available, 2100);
   });
 
+  await test('токени Nano Banana 3 і витрати невдалого запиту доступні адміністратору', async () => {
+    const record = {
+      id: 'render-usage-1', timestamp: new Date().toISOString(), userId: 'u1', userEmail: 'u1@example.com',
+      role: 'writer', kind: 'image', engineId: 'nano-banana-3', modelId: 'gemini-nano-banana-3',
+      imageSize: '1K', costUsd: 0.000825, success: false,
+      imageTokenUsage: { input: 400, output: 0, image: 0, thinking: 30, total: 430 },
+    } as const;
+    await recordUsage(record);
+    await recordUsage({ ...record, id: 'render-usage-2', success: true, costUsd: 0.0336, imageTokenUsage: undefined });
+    const r = await call('GET', '/api/admin/usage');
+    assert.equal(r.status, 200);
+    assert.equal(r.json.nanoBanana3.requests, 2);
+    assert.equal(r.json.nanoBanana3.withTokenCost, 1);
+    assert.deepEqual(r.json.nanoBanana3.tokens, record.imageTokenUsage);
+    assert.equal(r.json.nanoBanana3.costUsd, 0.034425);
+    assert.equal(r.json.recent.find((row: any) => row.id === record.id).tokenBasedCost, true);
+    assert.equal(r.json.recent.find((row: any) => row.id === 'render-usage-2').tokenBasedCost, false);
+  });
+
   console.log('\nПрава:');
   await test('не-адмін отримує 403 на всі маршрути балів', async () => {
     principal = { id: 'u1', email: 'u1@example.com', role: 'writer', isGuest: false };
-    for (const [m, u] of [['GET', '/api/admin/credits/overview'], ['GET', '/api/admin/credits/users'], ['PUT', '/api/admin/credits/config'], ['POST', '/api/admin/credits/users/u1/adjust']]) {
+    for (const [m, u] of [['GET', '/api/admin/usage'], ['GET', '/api/admin/credits/overview'], ['GET', '/api/admin/credits/users'], ['PUT', '/api/admin/credits/config'], ['POST', '/api/admin/credits/users/u1/adjust']]) {
       assert.equal((await call(m, u, {})).status, 403, `${m} ${u}`);
     }
   });

@@ -1,4 +1,5 @@
 import type { GoogleGenAI } from "@google/genai";
+import { NANO_BANANA_3_MODEL } from "./pricing";
 
 type AccessCheck = { expiresAt: number; available: Promise<boolean> };
 
@@ -32,7 +33,9 @@ export function createRoomGeminiImageAccess(
         })
         .then(
           ({ supportedActions }) => {
-            const canGenerate = !supportedActions?.length || supportedActions.includes("generateContent");
+            // This model is called through Interactions. Model metadata may omit generateContent.
+            const canGenerate = model === NANO_BANANA_3_MODEL ||
+              !supportedActions?.length || supportedActions.includes("generateContent");
             check.expiresAt = Date.now() + (canGenerate ? 60_000 : 20_000);
             return canGenerate;
           },

@@ -16,6 +16,7 @@ import {
 import { getDb, isAvailable } from "./db";
 import { GENERATED_DIR, ImageGenerationError } from "./imageGeneration";
 import { constructorImageQuotes, generateConstructorImage } from "./constructorImageEngines";
+import { NANO_BANANA_3_ENGINE } from "./pricing";
 import { hasPaidConstructorPlan } from "./tableAiBilling";
 import { TableImageError } from "./tableAiGeneration";
 import { creditsEnabled, syncCredits } from "./creditGate";
@@ -182,10 +183,17 @@ export function registerRoomStudioBridge(app: Express) {
           .json({ error: "Облік AI-балів тимчасово вимкнено." });
       const balance = externalBilling ? null : await syncCredits(user.id);
       const aspectRatio = req.body.aspectRatio || "1:1";
-      const access = await constructorImageQuotes(req.body.imageSize || (externalBilling ? "1K" : "2K"), aspectRatio);
+      const access = await constructorImageQuotes(
+        req.body.imageSize || (externalBilling ? "1K" : "2K"), aspectRatio,
+        externalBilling ? req.body : undefined,
+      );
+      const isNanoAdmin = user.role === "admin" || req.body.marketplaceRoomAdmin === true;
+      const nanoBilling = isNanoAdmin ? "admin" : await hasPaidConstructorPlan(user.id) ? "credits" : "subscription";
       const engines = access.editions.filter((engine) => engine.available && (externalBilling || engine.id !== "gpt-image")).map((engine) => ({
         ...engine,
-        credits: !externalBilling && user.role === "admin" ? 0 : engine.credits,
+        credits: (engine.id === NANO_BANANA_3_ENGINE && isNanoAdmin) ||
+          (!externalBilling && user.role === "admin") ? 0 : engine.credits,
+        ...(engine.id === NANO_BANANA_3_ENGINE && { billingMode: nanoBilling }),
         quoteHash: externalBilling ? engine.quoteHash : digest({ id: engine.id, model: engine.modelId, size: engine.imageSize, usd: engine.costUsd }),
         referenceInputs: ["image-reference"],
         qualifiedStrict: false,
@@ -197,6 +205,11 @@ export function registerRoomStudioBridge(app: Express) {
       }
       const b = req.body,
         engine = engines.find((e) => e.id === b.engine);
+      const isNano = b.engine === NANO_BANANA_3_ENGINE;
+      if (isNano && (!externalBilling || nanoBilling === "subscription"))
+        return res.status(403).json({ error: "Nano Banana 3 доступна з активною платною підпискою або адміністратору." });
+      if (isNano && b.billingMode !== nanoBilling)
+        return res.status(409).json({ error: "Умови доступу змінилися. Оновіть оцінку." });
       if (
         !engine ||
         engine.quoteHash !== b.quoteHash ||
@@ -220,7 +233,8 @@ export function registerRoomStudioBridge(app: Express) {
             !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ||
             v.length > 4_000_000,
         ) ||
-        !["16:9", "4:3", "1:1", "3:4", "9:16"].includes(b.aspectRatio)
+        !["16:9", "4:3", "1:1", "3:4", "9:16", ...(isNano ? ["3:2", "2:3", "21:9"] : [])].includes(b.aspectRatio) ||
+        (isNano && b.references.reduce((sum: number, reference: string) => sum + reference.length, 0) > 18_000_000)
       )
         return res.status(400).json({ error: "Некоректний знімок кімнати." });
       const db = getDb()!;
@@ -269,7 +283,7 @@ export function registerRoomStudioBridge(app: Express) {
             "Цей виклик уже запущено або потребує перевірки. Повторної оплати не буде.",
         });
       }
-      if (externalBilling) {
+      if (externalBilling && !(isNano && isNanoAdmin)) {
         if (b.billingJobKey !== 'table:' + b.jobKey.slice(5))
           return res.status(409).json({ error: "Не підтверджено спільний резерв рендера." });
         const paid = await hasPaidConstructorPlan(user.id);
@@ -306,6 +320,7 @@ export function registerRoomStudioBridge(app: Express) {
           prompt: b.prompt,
           aspectRatio: b.aspectRatio,
           imageSize: engine.imageSize,
+          outputFormat: engine.outputFormat,
           negativePrompt: String(b.negativePrompt || "").slice(0, 4000),
           referenceImageUrls: b.references,
           filenameHint: "room-" + b.jobKey.slice(5),

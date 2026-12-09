@@ -51,7 +51,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { GoogleGenAI } from '@google/genai';
-import { SEEDREAM_FAL_MODEL, SEEDREAM_FAL_EDIT_MODEL } from './pricing';
+import { SEEDREAM_FAL_MODEL, SEEDREAM_FAL_EDIT_MODEL, NANO_BANANA_3_ENGINE, NANO_BANANA_3_MODEL, type ImageTokenUsage } from './pricing';
 import {
   LEONARDO_V2_PHOTO_SPECS,
   leonardoV2PhotoMaxReferences,
@@ -71,6 +71,7 @@ import {
 export const MAX_REFERENCE_IMAGES = 10;
 
 export type ImageEngineId =
+  | typeof NANO_BANANA_3_ENGINE
   | 'nano-banana-2-lite'
   | 'nano-banana-2'
   | 'nano-banana-pro'
@@ -89,7 +90,7 @@ export interface ImageEngineInfo {
   modelId: string;
   provider: 'google' | 'bytedance' | 'openai' | 'leonardo';
   /** Найбільший розмір, який приймає модель. */
-  maxSize: '1K' | '2K' | '4K';
+  maxSize: '1K' | '2K' | '4K' | '8K';
   /**
    * `generation_config.thinking_level` в Interactions API — офіційно
    * документований лише для лінійки Gemini 3.1 Flash Image («minimal» —
@@ -112,6 +113,15 @@ export interface ImageEngineInfo {
 }
 
 export const IMAGE_ENGINES: Record<ImageEngineId, ImageEngineInfo> = {
+  [NANO_BANANA_3_ENGINE]: {
+    id: NANO_BANANA_3_ENGINE,
+    label: 'Nano Banana 3',
+    modelId: NANO_BANANA_3_MODEL,
+    provider: 'google',
+    maxSize: '8K',
+    supportsQualityControl: true,
+    supportsFormatChoice: true,
+  },
   'nano-banana-2-lite': {
     id: 'nano-banana-2-lite',
     label: 'Nano Banana 2 Lite',
@@ -409,6 +419,7 @@ export class ImageGenerationError extends Error {
   kind: ImageErrorKind;
   engine?: ImageEngineId;
   cause?: unknown;
+  tokenUsage?: ImageTokenUsage;
 
   constructor(kind: ImageErrorKind, message: string, engine?: ImageEngineId, cause?: unknown) {
     super(message);
@@ -473,7 +484,7 @@ export interface GenerateImageOptions {
    * помилку), щоб клієнт міг слати те саме поле незалежно від обраного
    * двигуна.
    */
-  quality?: 'minimal' | 'high';
+  quality?: 'minimal' | 'medium' | 'high';
   /** `response_format.mime_type` — лише для двигунів із `supportsFormatChoice`. */
   outputFormat?: 'png' | 'jpeg';
   /**
@@ -488,6 +499,7 @@ export interface GenerateImageOptions {
 }
 
 export interface GeneratedImageResult {
+  tokenUsage?: ImageTokenUsage;
   buffer: Buffer;
   mimeType: string;
   engine: ImageEngineInfo;
@@ -516,6 +528,7 @@ function classifyProviderError(err: unknown): ImageErrorKind {
   if (message.includes('safety') || message.includes('blocked') || message.includes('prohibited')) {
     return 'safety';
   }
+  if (message.includes('402') || message.includes('prepayment credits')) return 'quota';
   if (message.includes('quota') || message.includes('rate limit') || message.includes('resource_exhausted') || message.includes('429')) {
     return 'quota';
   }
@@ -1022,6 +1035,30 @@ async function generateWithLeonardo(
   return { buffer: Buffer.from(arrayBuffer), mimeType };
 }
 
+interface GeminiInteractionUsage {
+  total_input_tokens?: number;
+  total_output_tokens?: number;
+  total_thought_tokens?: number;
+  total_tokens?: number;
+  output_tokens_by_modality?: { modality: string; tokens: number }[];
+}
+
+function imageTokenUsage(usage: GeminiInteractionUsage | undefined, hasImage: boolean): ImageTokenUsage | undefined {
+  if (!usage) return undefined;
+  const output = usage.total_output_tokens;
+  const modalities = usage.output_tokens_by_modality;
+  const image = modalities?.length
+    ? modalities.filter((entry) => entry.modality === 'image').reduce((sum, entry) => sum + entry.tokens, 0)
+    : output === 0 || !hasImage ? 0 : undefined;
+  return {
+    input: usage.total_input_tokens,
+    output,
+    image,
+    thinking: usage.total_thought_tokens,
+    total: usage.total_tokens,
+  };
+}
+
 /** Виклик моделі сімейства Nano Banana через Interactions API. */
 async function generateWithNanoBanana(
   ai: GoogleGenAI,
@@ -1029,10 +1066,10 @@ async function generateWithNanoBanana(
   prompt: string,
   aspectRatio: SupportedRatio,
   imageSize: string,
-  quality?: 'minimal' | 'high',
+  quality?: 'minimal' | 'medium' | 'high',
   outputFormat?: 'png' | 'jpeg',
   referenceImageUrls?: string[]
-): Promise<{ buffer: Buffer; mimeType: string }> {
+): Promise<{ buffer: Buffer; mimeType: string; tokenUsage?: ImageTokenUsage }> {
   const responseFormat: Record<string, unknown> = {
     type: 'image',
     aspect_ratio: aspectRatio,
@@ -1061,22 +1098,44 @@ async function generateWithNanoBanana(
   // thinking_level — задокументований лише для лінійки 3.1 Flash Image;
   // engine.supportsQualityControl уже це відсіює на рівні виклику
   // generateImage(), тут — друга лінія оборони на випадок прямого виклику.
-  if (quality && engine.supportsQualityControl) {
+  if (quality && engine.supportsQualityControl && (quality !== 'medium' || engine.id === NANO_BANANA_3_ENGINE)) {
     request.generation_config = { thinking_level: quality };
   }
 
-  const interaction = await ai.interactions.create(request as never);
+  const isNanoBanana3 = engine.modelId === NANO_BANANA_3_MODEL;
+  if (isNanoBanana3) {
+    request.api_version = 'v1beta';
+    request.store = false;
+    responseFormat.background = 'opaque';
+  }
+  const interaction = await ai.interactions.create(request as never, isNanoBanana3 ? {
+    headers: { 'Api-Revision': '2026-05-20' },
+    maxRetries: 0,
+    timeout: imageSize === '8K' ? 240_000 : 120_000,
+  } : undefined) as {
+    output_image?: { data?: string; mime_type?: string };
+    usage?: GeminiInteractionUsage;
+  };
 
-  const image = (interaction as { output_image?: { data?: string; mime_type?: string } })
-    .output_image;
-
+  const image = interaction.output_image;
+  const tokenUsage = isNanoBanana3 ? imageTokenUsage(interaction.usage, Boolean(image?.data)) : undefined;
   if (!image?.data) {
-    throw new ImageGenerationError('empty', humanMessage('empty', engine.label), engine.id);
+    const error = new ImageGenerationError('empty', humanMessage('empty', engine.label), engine.id);
+    error.tokenUsage = tokenUsage;
+    throw error;
   }
   return {
     buffer: Buffer.from(image.data, 'base64'),
     mimeType: image.mime_type || 'image/png',
+    tokenUsage,
   };
+}
+
+export function resolveImageSize(engine: Pick<ImageEngineInfo, 'maxSize'>, size?: string): ImageEngineInfo['maxSize'] {
+  if (engine.maxSize === '1K' || size === '1K') return '1K';
+  if (engine.maxSize === '8K' && size === '8K') return '8K';
+  if (size === '4K') return '4K';
+  return '2K';
 }
 
 /** Генерує одне зображення обраним двигуном. */
@@ -1136,9 +1195,7 @@ export async function generateImage(
   // медіатеці вперше робить розмір видимим і клікабельним параметром,
   // тож цю обмежувальну помилку довелось виправити тут же — інакше вибір
   // «4K» у новій панелі мовчки повертав би 2K.
-  const requestedSize: '1K' | '2K' | '4K' =
-    options.imageSize === '1K' || options.imageSize === '4K' ? options.imageSize : '2K';
-  const imageSize = engine.maxSize === '1K' ? '1K' : requestedSize;
+  const imageSize = resolveImageSize(engine, options.imageSize);
 
   // Негативний промпт окремим полем моделі не приймають (крім Seedream, де
   // це офіційне поле запиту) — для решти дописуємо текстом у сам промпт.
@@ -1168,7 +1225,7 @@ export async function generateImage(
               openaiKey,
               prompt,
               aspectRatio,
-              options.quality,
+              options.quality === 'medium' ? undefined : options.quality,
               options.outputFormat,
               options.referenceImageUrls
             )
@@ -1247,8 +1304,9 @@ export async function saveGeneratedImage(
 }
 
 /** Перелік двигунів для інтерфейсу — щоб клієнт не хардкодив назви моделей. */
-export function listEngines(availability: { google: boolean; bytedance: boolean; openai: boolean; leonardo: boolean }) {
-  return Object.values(IMAGE_ENGINES).map((engine) => {
+export function listEngines(availability: { google: boolean; bytedance: boolean; openai: boolean; leonardo: boolean }, includeConstructorEngines = false) {
+  const engines = Object.values(IMAGE_ENGINES).filter((engine) => includeConstructorEngines || engine.id !== NANO_BANANA_3_ENGINE);
+  return engines.map((engine) => {
     const v2Spec = leonardoV2SpecFor(engine.id);
     const supportsReferenceImages = engine.provider !== 'openai' &&
       (engine.provider !== 'leonardo' || !!v2Spec);

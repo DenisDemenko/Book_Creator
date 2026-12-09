@@ -4,13 +4,77 @@ import {
   openaiImageConfig, leonardoConfig
 } from '../server/imageGeneration';
 import fs from 'node:fs/promises';
-import { priceForImage } from '../server/pricing';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { GoogleGenAI } from '@google/genai';
+import { nanoBanana3TokenCost, priceForImage } from '../server/pricing';
+import { creditsForConstructorMarkup } from '../server/creditPricing';
 
 let pass=0, fail=0;
 const t=(n:string,c:boolean,e='')=>{c?pass++:fail++;console.log(`${c?'  ✓':'  ✗'} ${n}${e?' — '+e:''}`);};
 
 // 1×1 PNG
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+console.log('Nano Banana 3 · Gemini Interactions API:');
+for (const [size, expected] of [['1K', 44], ['2K', 66], ['4K', 147], ['8K', 443]] as const) {
+  t(size + ': націнка 30% за базового курсу AI-балів', creditsForConstructorMarkup(priceForImage('nano-banana-3', size)) === expected);
+}
+{
+  const usage = {
+    total_input_tokens: 400,
+    total_output_tokens: 1130,
+    output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 10 }],
+    total_thought_tokens: 30,
+    total_tokens: 1560,
+  };
+  let capture: { url?: string; revision?: string | string[]; body: any } | undefined;
+  let withImage = true;
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    capture = { url: req.url, revision: req.headers['api-revision'], body: JSON.parse(Buffer.concat(chunks).toString()) };
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({
+      status: 'completed',
+      steps: [{ type: 'model_output', content: withImage ? [{ type: 'image', mime_type: 'image/png', data: PNG_B64 }] : [] }],
+      usage: withImage ? usage : { total_input_tokens: 400, total_output_tokens: 0, total_thought_tokens: 30, total_tokens: 430 },
+    }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('SDK fixture unavailable');
+    const ai = new GoogleGenAI({ apiKey: 'fixture', httpOptions: { baseUrl: `http://127.0.0.1:${address.port}` } });
+    const options = {
+      engine: 'nano-banana-3', prompt: 'Keep this room layout',
+      referenceImageUrls: [`data:image/png;base64,${PNG_B64}`],
+      aspectRatio: '21:9', imageSize: '8K', outputFormat: 'png', quality: 'high',
+    } as const;
+    const result = await generateImage(ai, { ...options, referenceImageUrls: [...options.referenceImageUrls] });
+    t('SDK використовує Interactions API', capture?.url === '/v1beta/interactions' && capture?.revision === '2026-05-20');
+    const body = capture?.body;
+    t('модель, приватність і параметри рендера', body.model === 'gemini-nano-banana-3' && body.store === false &&
+      body.response_format.aspect_ratio === '21:9' && body.response_format.image_size === '8K' &&
+      body.response_format.mime_type === 'image/png' && body.generation_config.thinking_level === 'high');
+    t('референс передано байтами', body.input[1].data === PNG_B64 && body.input[1].mime_type === 'image/png');
+    t('модель повернула зображення і розподіл токенів', result.buffer.toString('base64') === PNG_B64 &&
+      result.tokenUsage?.input === 400 && result.tokenUsage.output === 1130 && result.tokenUsage.image === 1120 &&
+      result.tokenUsage.thinking === 30 && result.tokenUsage.total === 1560);
+    t('токени зображення та міркування тарифікуються окремо', Math.abs((nanoBanana3TokenCost(result.tokenUsage!) ?? 0) - 0.0345) < 1e-9);
+    withImage = false;
+    try {
+      await generateImage(ai, { engine: options.engine, prompt: options.prompt });
+      t('порожня відповідь відхиляється', false);
+    } catch (error) {
+      t('порожня відповідь зберігає отримані токени', error instanceof ImageGenerationError &&
+        error.kind === 'empty' && error.tokenUsage?.total === 430 && error.tokenUsage.image === 0);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
 
 console.log('normalizeAspectRatio:');
 t('16:9 → 16:9', normalizeAspectRatio('16:9')==='16:9');

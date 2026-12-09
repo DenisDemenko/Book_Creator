@@ -20,7 +20,7 @@ function summarize(records: UsageRecord[], keyOf: (r: UsageRecord) => string) {
     const row = map.get(key) || { key, count: 0, failed: 0, costUsd: 0 };
     row.count += 1;
     if (!r.success) row.failed += 1;
-    row.costUsd += r.success ? r.costUsd : 0;
+    row.costUsd += r.costUsd;
     map.set(key, row);
   }
   return [...map.values()].sort((a, b) => b.costUsd - a.costUsd);
@@ -40,10 +40,10 @@ export function registerUsageRoutes(app: Express): void {
     const records = all.filter((r) => (principal.id ? r.userId === principal.id : r.userEmail === principal.email));
 
     const successful = records.filter((r) => r.success);
-    const totalUsd = successful.reduce((a, r) => a + r.costUsd, 0);
+    const totalUsd = records.reduce((a, r) => a + r.costUsd, 0);
 
     const today = new Date().toISOString().slice(0, 10);
-    const todayUsd = successful
+    const todayUsd = records
       .filter((r) => r.timestamp.slice(0, 10) === today)
       .reduce((a, r) => a + r.costUsd, 0);
 
@@ -55,7 +55,7 @@ export function registerUsageRoutes(app: Express): void {
         failed: records.length - successful.length,
         totalUsd: Number(totalUsd.toFixed(4)),
         todayUsd: Number(todayUsd.toFixed(4)),
-        averageUsd: successful.length ? Number((totalUsd / successful.length).toFixed(4)) : 0,
+        averageUsd: successful.length ? Number((successful.reduce((sum, r) => sum + r.costUsd, 0) / successful.length).toFixed(4)) : 0,
       },
       byModel: summarize(records, (r) => r.modelId || r.engineId),
       byDay: summarize(records, (r) => dayKey(r.timestamp)).sort((a, b) => a.key.localeCompare(b.key)),

@@ -88,7 +88,8 @@ CREATE TABLE IF NOT EXISTS usage_log (
   context    TEXT,
   book_id    TEXT,
   success    INTEGER NOT NULL DEFAULT 1,
-  bytes      INTEGER
+  bytes      INTEGER,
+  image_token_usage TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_usage_timestamp ON usage_log(timestamp);
 CREATE INDEX IF NOT EXISTS idx_usage_user      ON usage_log(user_id);
@@ -1094,8 +1095,11 @@ function migrateUsageLogColumns(instance: Database): void {
     if (!cols.some((c) => c.name === 'bytes')) {
       instance.exec('ALTER TABLE usage_log ADD COLUMN bytes INTEGER');
     }
+    if (!cols.some((c) => c.name === 'image_token_usage')) {
+      instance.exec('ALTER TABLE usage_log ADD COLUMN image_token_usage TEXT');
+    }
   } catch (err) {
-    console.warn('[db] Не вдалося перевірити/додати колонку usage_log.bytes:', err);
+    console.warn('[db] Не вдалося оновити колонки usage_log:', err);
   }
 }
 

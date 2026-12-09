@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDb, isAvailable, initDb, DATA_DIR, DB_PATH } from './db';
 import * as jsonStore from './storeJson';
+import type { ImageTokenUsage } from './pricing';
 
 export { DATA_DIR, DB_PATH };
 
@@ -72,6 +73,7 @@ export interface UsageRecord {
   modelId: string;
   /** Для kind='video' сюди пишеться роздільність ('480'|'720'|'1080') — те саме поле, той самий сенс «розмір виходу». */
   imageSize?: string;
+  imageTokenUsage?: ImageTokenUsage;
   costUsd: number;
   context?: string;
   bookId?: string;
@@ -181,6 +183,7 @@ interface UsageRow {
   kind: string; engine_id: string; model_id: string; image_size: string | null;
   cost_usd: number; context: string | null; book_id: string | null; success: number;
   bytes: number | null;
+  image_token_usage: string | null;
 }
 
 function rowToUsage(row: UsageRow): UsageRecord {
@@ -200,6 +203,7 @@ function rowToUsage(row: UsageRow): UsageRecord {
   if (row.context) record.context = row.context;
   if (row.book_id) record.bookId = row.book_id;
   if (row.bytes != null) record.bytes = row.bytes;
+  if (row.image_token_usage) record.imageTokenUsage = JSON.parse(row.image_token_usage);
   return record;
 }
 
@@ -320,8 +324,8 @@ function insertSessionRow(session: StoredSession): void {
 function insertUsageRow(record: UsageRecord): void {
   getDb()!
     .prepare(
-      `INSERT INTO usage_log (id, timestamp, user_id, user_email, role, kind, engine_id, model_id, image_size, cost_usd, context, book_id, success, bytes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO usage_log (id, timestamp, user_id, user_email, role, kind, engine_id, model_id, image_size, cost_usd, context, book_id, success, bytes, image_token_usage)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO NOTHING`
     )
     .run(
@@ -338,7 +342,8 @@ function insertUsageRow(record: UsageRecord): void {
       record.context ?? null,
       record.bookId ?? null,
       record.success ? 1 : 0,
-      record.bytes ?? null
+      record.bytes ?? null,
+      record.imageTokenUsage ? JSON.stringify(record.imageTokenUsage) : null
     );
 }
 
@@ -513,10 +518,10 @@ export async function totalStorageBytesForUser(userId: string): Promise<number> 
 export async function totalSpendUsd(): Promise<number> {
   if (useJson()) {
     const all = await jsonStore.listUsage();
-    return all.filter((r) => r.success).reduce((sum, r) => sum + r.costUsd, 0);
+    return all.reduce((sum, r) => sum + r.costUsd, 0);
   }
   const row = getDb()!
-    .prepare('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM usage_log WHERE success = 1')
+    .prepare('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM usage_log')
     .get() as { total: number };
   return row.total;
 }

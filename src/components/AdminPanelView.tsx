@@ -50,6 +50,7 @@ import {
 import type { AdminUserRow, UserRole } from '../types';
 import { ALL_ROLES, getRoleInfo } from '../utils/rbac';
 import { renderPdfFirstPageToPng } from '../utils/pdfCover';
+import type { ImageTokenUsage } from '../../server/pricing';
 import { parseExternalId } from './adminOs/externalId';
 
 export type AdminTab = 'users' | 'roles' | 'costs' | 'business' | 'ai' | 'expenses' | 'bridge' | 'crm' | 'git' | 'payouts' | 'moderation';
@@ -86,6 +87,9 @@ interface UsageResponse {
     averageUsd: number;
     allTimeUsd: number;
   };
+  nanoBanana3?: {
+    requests: number; withTokenCost: number; tokens: ImageTokenUsage; costUsd: number;
+  };
   byEngine: UsageSummaryRow[];
   byUser: UsageSummaryRow[];
   byRole: UsageSummaryRow[];
@@ -93,6 +97,7 @@ interface UsageResponse {
   recent: {
     id: string; timestamp: string; userEmail: string; role: string;
     engineId: string; imageSize?: string; costUsd: number; context?: string; success: boolean;
+    imageTokenUsage?: ImageTokenUsage; tokenBasedCost?: boolean;
   }[];
 }
 
@@ -146,6 +151,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   canEditContent: 'Редагування тексту книги',
 };
 
+const tokenCount = (n?: number) => n === undefined ? '—' : n.toLocaleString('uk-UA');
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
 
 /**
@@ -1462,6 +1468,36 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ tab: controlledT
             ))}
           </div>
 
+          {usage.nanoBanana3 && (
+            <section className="p-6 rounded-2xl glass-panel space-y-2" aria-labelledby="nano-banana-usage">
+              <h2 id="nano-banana-usage" className="text-sm font-bold">Nano Banana 3 · токени Google</h2>
+              <p className="text-xs text-slate-400">
+                Запитів за період {tokenCount(usage.nanoBanana3.requests)} · Вартість {usd(usage.nanoBanana3.costUsd)}
+              </p>
+              {usage.nanoBanana3.requests > 0 && (
+                <>
+                  <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
+                    {([
+                      ['Вхідні', usage.nanoBanana3.tokens.input],
+                      ['Вихідні', usage.nanoBanana3.tokens.output],
+                      ['Зображення', usage.nanoBanana3.tokens.image],
+                      ['Міркування', usage.nanoBanana3.tokens.thinking],
+                      ['Усього', usage.nanoBanana3.tokens.total],
+                    ] as const).map(([label, count]) => (
+                      <div key={label}>
+                        <dt className="text-slate-400">{label}</dt>
+                        <dd className="font-mono">{tokenCount(count)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="text-xs text-slate-400">
+                    Зображення входять до вихідних токенів. Вартість за токенами розраховано для {tokenCount(usage.nanoBanana3.withTokenCost)} із {tokenCount(usage.nanoBanana3.requests)} запитів.
+                  </p>
+                </>
+              )}
+            </section>
+          )}
+
           {/* Останні генерації */}
           <div className="p-6 rounded-2xl glass-panel space-y-3">
             <h2 className="text-sm font-bold">Останні генерації</h2>
@@ -1476,6 +1512,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ tab: controlledT
                       <th className="pb-2 pr-3 font-medium">Користувач</th>
                       <th className="pb-2 pr-3 font-medium">Двигун</th>
                       <th className="pb-2 pr-3 font-medium">Що саме</th>
+                      <th className="pb-2 pr-3 font-medium">Токени Google</th>
                       <th className="pb-2 text-right font-medium">Вартість</th>
                     </tr>
                   </thead>
@@ -1488,10 +1525,18 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ tab: controlledT
                         <td className="py-2 pr-3 truncate max-w-[160px]">{r.userEmail}</td>
                         <td className="py-2 pr-3 text-slate-400">{r.engineId}{r.imageSize ? ` · ${r.imageSize}` : ''}</td>
                         <td className="py-2 pr-3 truncate max-w-[200px] text-slate-400">{r.context || '—'}</td>
+                        <td className="py-2 pr-3 whitespace-nowrap text-slate-400">
+                          {r.imageTokenUsage && (
+                            <span title={`Вхідні ${tokenCount(r.imageTokenUsage.input)} · вихідні ${tokenCount(r.imageTokenUsage.output)} · зображення ${tokenCount(r.imageTokenUsage.image)} · міркування ${tokenCount(r.imageTokenUsage.thinking)}`}>
+                              {tokenCount(r.imageTokenUsage.total)}
+                            </span>
+                          )}
+                          {!r.imageTokenUsage && '—'}
+                        </td>
                         <td className="py-2 text-right font-mono">
-                          {r.success
-                            ? <span className="text-amber-300">{usd(r.costUsd)}</span>
-                            : <span className="text-rose-400">збій</span>}
+                          {(r.success || r.costUsd > 0) && <span className="text-amber-300">{usd(r.costUsd)}</span>}
+                          {r.engineId === 'nano-banana-3' && r.success && !r.tokenBasedCost && <span className="block text-slate-400">за форматом</span>}
+                          {!r.success && <span className="block text-rose-400">збій</span>}
                         </td>
                       </tr>
                     ))}

@@ -36,7 +36,30 @@ export const SEEDREAM_FAL_MODEL =
 export const SEEDREAM_FAL_EDIT_MODEL =
   process.env.SEEDREAM_FAL_EDIT_MODEL || 'fal-ai/bytedance/seedream/v4.5/edit';
 
+export const NANO_BANANA_3_MODEL = 'gemini-nano-banana-3';
+export const NANO_BANANA_3_ENGINE = 'nano-banana-3';
+export const CONSTRUCTOR_MARKUP_PERCENT = 30;
+
+export interface ImageTokenUsage {
+  input?: number;
+  output?: number;
+  image?: number;
+  thinking?: number;
+  total?: number;
+}
+
+// Google Gemini API, standard pricing verified on 9 December 2026.
+export function nanoBanana3TokenCost({ input, output, image, thinking }: ImageTokenUsage) {
+  if (input === undefined || output === undefined || image === undefined || thinking === undefined || image > output) return undefined;
+  return (input * 1.5 + (output - image + thinking) * 7.5 + image * 30) / 1_000_000;
+}
+
 export const IMAGE_PRICING: Record<string, ImagePriceTable> = {
+  [NANO_BANANA_3_ENGINE]: {
+    modelId: NANO_BANANA_3_MODEL,
+    label: 'Nano Banana 3',
+    perImageUsd: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113, '8K': 0.3402 },
+  },
   'nano-banana-2-lite': {
     modelId: 'gemini-3.1-flash-lite-image',
     label: 'Nano Banana 2 Lite',

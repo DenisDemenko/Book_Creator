@@ -8,7 +8,7 @@ import { getDb, isAvailable } from './db';
 import { syncCredits, creditsEnabled } from './creditGate';
 import { CreditWallet, WalletError } from './creditWallet';
 import { creditsForCostUsd } from './creditPricing';
-import { IMAGE_PRICING, priceForImage } from './pricing';
+import { IMAGE_PRICING, NANO_BANANA_3_ENGINE, priceForImage } from './pricing';
 import { constructorImageQuotes, generateConstructorImage } from './constructorImageEngines';
 import { ImageGenerationError } from './imageGeneration';
 
@@ -57,8 +57,11 @@ export function registerTableAiBillingRoutes(app: Express) {
       const paid = !unlimited && await hasPaidConstructorPlan(user?.id);
       // The same direct GPT Image entry shown in Admin → AI credits determines
       // BOTH the actual model and the price. Do not copy a price into marketplace.
+      const roomNano = req.body.engine === NANO_BANANA_3_ENGINE && req.body.roomRender === true && action === 'reserve';
+      if (roomNano && !paid)
+        return res.status(403).json({ error: 'Потрібна активна платна підписка для Nano Banana 3.' });
       const access = typeof req.body.engine === 'string'
-        ? await constructorImageQuotes(req.body.imageSize || '1K', req.body.aspectRatio || '1:1')
+        ? await constructorImageQuotes(req.body.imageSize || '1K', req.body.aspectRatio || '1:1', roomNano ? req.body : undefined)
         : undefined;
       const edition = access?.editions.find((e) => e.id === req.body.engine && e.available);
       if (access && !edition)

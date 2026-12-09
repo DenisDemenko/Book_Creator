@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { roomGeminiImageAccess } from './aiCore';
 import { platformKeyFor } from './platformKeys';
-import { IMAGE_ENGINES, generateImage as generateRawImage, ImageGenerationError, listEngines, leonardoConfig, normalizeAspectRatio, seedreamConfig, seedreamTransportFor } from './imageGeneration';
-import { imagePriceFor, SEEDREAM_FAL_EDIT_MODEL } from './pricing';
-import { creditsForCostUsd } from './creditPricing';
+import { IMAGE_ENGINES, generateImage as generateRawImage, ImageGenerationError, listEngines, leonardoConfig, normalizeAspectRatio, resolveImageSize, seedreamConfig, seedreamTransportFor } from './imageGeneration';
+import { imagePriceFor, NANO_BANANA_3_ENGINE, SEEDREAM_FAL_EDIT_MODEL } from './pricing';
+import { creditsForConstructorMarkup, creditsForCostUsd } from './creditPricing';
 import { editOpenAiImage, TableImageError } from './tableAiGeneration';
 
 export const DEFAULT_CONSTRUCTOR_ENGINE = 'gpt-image';
@@ -17,38 +17,48 @@ export async function constructorImageAccess() {
     roomGeminiImageAccess.resolve(googleModels),
   ]);
   const seedreamKey = seedream || seedreamConfig.apiKey;
-  const registry = listEngines({ google: true, openai: !!openai, bytedance: !!seedreamKey, leonardo: !!leonardo || leonardoConfig.enabled });
+  const registry = listEngines({ google: true, openai: !!openai, bytedance: !!seedreamKey, leonardo: !!leonardo || leonardoConfig.enabled }, true);
   return { registry, google, seedream, leonardo, seedreamViaFal: seedreamTransportFor(seedreamKey) === 'fal' };
 }
 
 type ConstructorImageAccess = Awaited<ReturnType<typeof constructorImageAccess>>;
 
-export function quoteConstructorImages(access: ConstructorImageAccess, requestedSize?: string, aspectRatio = '1:1') {
-  return access.registry.map((engine) => {
+export function quoteConstructorImages(
+  access: ConstructorImageAccess, requestedSize?: string, aspectRatio = '1:1',
+  roomOptions?: { outputFormat?: unknown; thinkingLevel?: unknown },
+) {
+  return access.registry.filter((engine) => roomOptions || engine.id !== NANO_BANANA_3_ENGINE).map((engine) => {
+    const isNano = engine.id === NANO_BANANA_3_ENGINE;
+    const outputFormat = roomOptions?.outputFormat === 'png' ? 'png' as const : 'jpeg' as const;
+    const level = roomOptions?.thinkingLevel;
+    const thinkingLevel: 'minimal' | 'medium' | 'high' = level === 'minimal' || level === 'high' ? level : 'medium';
     const isGptEdit = engine.id === DEFAULT_CONSTRUCTOR_ENGINE;
     const viaFal = engine.provider === 'bytedance' && access.seedreamViaFal;
     const modelId = viaFal ? SEEDREAM_FAL_EDIT_MODEL : engine.modelId;
-    const imageSize = engine.maxSize === '1K' || requestedSize === '1K' ? '1K'
-      : requestedSize === '4K' && engine.maxSize === '4K' ? '4K' : '2K';
+    const imageSize = resolveImageSize(engine, requestedSize === '4K' && engine.maxSize === '2K' ? '2K' : requestedSize);
     const priceSize = isGptEdit && modelId === 'gpt-image-1.5' && aspectRatio !== '1:1'
       ? '1K-rectangular' : imageSize;
     const price = imagePriceFor(engine.id, priceSize, modelId);
     const costUsd = price?.costUsd ?? 0;
+    const credits = costUsd > 0 ? (isNano ? creditsForConstructorMarkup(costUsd) : creditsForCostUsd(costUsd)) : 0;
+    const selection = isNano ? { outputFormat, thinkingLevel, credits } : {};
     return {
       ...engine, modelId, imageSize, costUsd, priceKey: price?.key,
       label: viaFal ? 'Seedream (через fal.ai)' : engine.label,
       available: engine.provider === 'google' ? access.google.has(modelId) : engine.available,
       supportsReferenceImages: isGptEdit || engine.supportsReferenceImages,
       maxReferenceImages: isGptEdit ? 16 : engine.maxReferenceImages,
-      credits: costUsd > 0 ? creditsForCostUsd(costUsd) : 0,
-      quoteHash: createHash('sha256').update(JSON.stringify({ id: engine.id, model: modelId, size: imageSize, usd: costUsd, aspectRatio })).digest('hex'),
+      credits,
+      outputFormat: isNano ? outputFormat : undefined,
+      thinkingLevel: isNano ? thinkingLevel : undefined,
+      quoteHash: createHash('sha256').update(JSON.stringify({ id: engine.id, model: modelId, size: imageSize, usd: costUsd, aspectRatio, ...selection })).digest('hex'),
     };
   }).filter((engine) => engine.maxReferenceImages >= 3 && engine.credits > 0);
 }
 
-export async function constructorImageQuotes(requestedSize?: string, aspectRatio?: string) {
+export async function constructorImageQuotes(requestedSize?: string, aspectRatio?: string, roomOptions?: Parameters<typeof quoteConstructorImages>[3]) {
   const access = await constructorImageAccess();
-  return { ...access, editions: quoteConstructorImages(access, requestedSize, aspectRatio) };
+  return { ...access, editions: quoteConstructorImages(access, requestedSize, aspectRatio, roomOptions) };
 }
 
 export type ConstructorImageQuote = Awaited<ReturnType<typeof constructorImageQuotes>>['editions'][number];
@@ -83,6 +93,7 @@ export async function generateConstructorImage(
   const googleClient = access.google.get(quote.modelId);
   try {
     return await generateRawImage(googleClient ?? null, {
+      outputFormat: quote.outputFormat, quality: quote.thinkingLevel,
       prompt, engine: quote.id, imageSize: quote.imageSize, aspectRatio, negativePrompt,
       referenceImageUrls: references,
       apiKeyOverride: quote.provider === 'bytedance' ? access.seedream : access.leonardo,

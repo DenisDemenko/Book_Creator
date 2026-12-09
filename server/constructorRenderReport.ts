@@ -1,11 +1,10 @@
 import { constructorImageAccess, quoteConstructorImages, DEFAULT_CONSTRUCTOR_ENGINE } from './constructorImageEngines';
 import { creditsForCostUsd } from './creditPricing';
-import { imagePriceFor, SEEDREAM_ARK_MODEL, SEEDREAM_FAL_EDIT_MODEL } from './pricing';
+import { CONSTRUCTOR_MARKUP_PERCENT as MARKUP_PERCENT, imagePriceFor, SEEDREAM_ARK_MODEL, SEEDREAM_FAL_EDIT_MODEL } from './pricing';
 import { PLAN_ORDER, PLANS, getActiveTaxRegime } from './subscriptions';
 import { getPricingConfig, priceBreakdown, type TaxRegime } from './taxPricing';
 import { confirmedProviderImagePrice, providerPricingReview } from './providerImagePricing';
 
-const MARKUP_PERCENT = 30;
 const FREE_CONSTRUCTOR_RENDERS = 5;
 const roundMoney = (value: number) => Math.round(value * 100) / 100;
 
@@ -61,8 +60,9 @@ export async function constructorRenderReport() {
     costUsd: number;
     credits: number;
   }>();
-  for (const imageSize of ['1K', '2K', '4K']) {
-    for (const engine of quoteConstructorImages(access, imageSize)) {
+  for (const imageSize of ['1K', '2K', '4K', '8K']) {
+    for (const engine of quoteConstructorImages(access, imageSize, '1:1', {})) {
+      if (imageSize === '8K' && engine.imageSize !== '8K') continue;
       if (!engine.priceKey) continue;
       const key = engine.priceKey;
       const format = engine.id === DEFAULT_CONSTRUCTOR_ENGINE ? '1 024 × 1 024' : engine.imageSize;

@@ -86,6 +86,21 @@ console.log('\nАгрегати рахує база:');
   t('вибірка за періодом працює', since.length === 2, String(since.length));
 }
 
+console.log('\nОблік токенів рендера:');
+{
+  const previous = (await store.listUsage())[0];
+  const imageTokenUsage = { input: 400, output: 0, image: 0, thinking: 30, total: 430 };
+  await store.recordUsage({
+    ...previous, id: 'r-token-usage', engineId: 'nano-banana-3', modelId: 'gemini-nano-banana-3',
+    success: false, costUsd: 0.000825, imageTokenUsage,
+  });
+  const records = await store.listUsage();
+  t('попередні записи без токенів доступні', records.find((record) => record.id === previous.id)?.imageTokenUsage === undefined);
+  const latest = records.find((record) => record.id === 'r-token-usage');
+  t('метадані токенів збережені у SQLite', JSON.stringify(latest?.imageTokenUsage) === JSON.stringify(imageTokenUsage));
+  t('вартість невдалої спроби враховано', Math.abs(await store.totalSpendUsd() - 0.341825) < 1e-9);
+}
+
 console.log('\nCRUD у базі:');
 {
   await store.saveUser({ id: 'u-new', email: 'New@Test.com', name: 'Новий', role: 'designer', createdAt: new Date().toISOString() });
@@ -138,6 +153,12 @@ console.log('\nВідкриття бази, створеної до появи f
       disabled INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       last_login_at TEXT
+    );
+    CREATE TABLE usage_log (
+      id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, user_id TEXT, user_email TEXT NOT NULL,
+      role TEXT NOT NULL, kind TEXT NOT NULL, engine_id TEXT NOT NULL, model_id TEXT NOT NULL,
+      image_size TEXT, cost_usd REAL NOT NULL, context TEXT, book_id TEXT, success INTEGER NOT NULL,
+      bytes INTEGER
     );`);
   legacy.prepare('INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?,?)')
     .run('u-legacy', 'old@example.com', 'До G1', 'writer', 'scrypt$aa$bb', null, null, 0, '2026-01-01T00:00:00Z', null);
@@ -155,6 +176,8 @@ console.log('\nВідкриття бази, створеної до появи f
     const handle = freshDbModule.getDb()!;
     const cols = (handle.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map((c) => c.name);
     t('міграція додала колонку firebase_uid', cols.includes('firebase_uid'));
+    const usageCols = handle.prepare('PRAGMA table_info(usage_log)').all() as { name: string }[];
+    t('міграція додала токени до чинного журналу', usageCols.some(({ name }) => name === 'image_token_usage'));
 
     const idx = (handle.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_users_firebase_uid'").all() as unknown[]);
     t('унікальний індекс на firebase_uid створено міграцією', idx.length === 1);

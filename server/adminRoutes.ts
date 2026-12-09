@@ -53,7 +53,7 @@ import {
   BASE_SERVER_PERMISSIONS,
   effectivePermissions,
 } from './auth';
-import { pricingSnapshot, priceRateForModel, type TextEngine } from './pricing';
+import { NANO_BANANA_3_ENGINE, nanoBanana3TokenCost, pricingSnapshot, priceRateForModel, type TextEngine } from './pricing';
 import { IMAGE_ENGINES, seedreamConfig } from './imageGeneration';
 import { SEEDREAM_FAL_MODEL } from './pricing';
 import { geminiClient } from './aiCore';
@@ -145,7 +145,7 @@ function summarize(records: UsageRecord[], keyOf: (r: UsageRecord) => string) {
     const row = map.get(key) || { key, count: 0, failed: 0, costUsd: 0 };
     row.count += 1;
     if (!r.success) row.failed += 1;
-    row.costUsd += r.success ? r.costUsd : 0;
+    row.costUsd += r.costUsd;
     map.set(key, row);
   }
   return [...map.values()].sort((a, b) => b.costUsd - a.costUsd);
@@ -876,10 +876,27 @@ export function registerAdminRoutes(app: Express): void {
     const allTimeUsd = await totalSpendUsd();
 
     const successful = records.filter((r) => r.success);
-    const totalUsd = successful.reduce((a, r) => a + r.costUsd, 0);
+    const totalUsd = records.reduce((a, r) => a + r.costUsd, 0);
+    const tokenFields = ['input', 'output', 'image', 'thinking', 'total'] as const;
+    const nanoBanana3 = {
+      requests: 0, withTokenCost: 0, costUsd: 0,
+      tokens: {} as NonNullable<UsageRecord['imageTokenUsage']>,
+    };
+    for (const record of records) {
+      if (record.engineId !== NANO_BANANA_3_ENGINE) continue;
+      nanoBanana3.requests++;
+      nanoBanana3.costUsd += record.costUsd;
+      const tokens = record.imageTokenUsage;
+      if (!tokens) continue;
+      if (nanoBanana3TokenCost(tokens) !== undefined) nanoBanana3.withTokenCost++;
+      for (const field of tokenFields) {
+        const count = tokens[field];
+        if (count !== undefined) nanoBanana3.tokens[field] = (nanoBanana3.tokens[field] ?? 0) + count;
+      }
+    }
 
     const today = new Date().toISOString().slice(0, 10);
-    const todayUsd = successful
+    const todayUsd = records
       .filter((r) => r.timestamp.slice(0, 10) === today)
       .reduce((a, r) => a + r.costUsd, 0);
 
@@ -892,16 +909,20 @@ export function registerAdminRoutes(app: Express): void {
         failed: records.length - successful.length,
         totalUsd: Number(totalUsd.toFixed(4)),
         todayUsd: Number(todayUsd.toFixed(4)),
-        averageUsd: successful.length ? Number((totalUsd / successful.length).toFixed(4)) : 0,
+        averageUsd: successful.length ? Number((successful.reduce((sum, r) => sum + r.costUsd, 0) / successful.length).toFixed(4)) : 0,
         allTimeUsd: Number(allTimeUsd.toFixed(4)),
       },
+      nanoBanana3,
       byEngine: summarize(records, (r) => r.engineId),
       byUser: summarize(records, (r) => r.userEmail),
       byRole: summarize(records, (r) => r.role),
       byDay: summarize(records, (r) => dayKey(r.timestamp)).sort((a, b) =>
         a.key.localeCompare(b.key)
       ),
-      recent: records.slice(-50).reverse(),
+      recent: records.slice(-50).reverse().map((record) => ({
+        ...record,
+        tokenBasedCost: !!record.imageTokenUsage && nanoBanana3TokenCost(record.imageTokenUsage) !== undefined,
+      })),
     });
   });
 
@@ -1042,10 +1063,8 @@ export function registerAdminRoutes(app: Express): void {
    * cost_distribution рахувались ВИКЛЮЧНО з chat_sessions/chat_messages —
    * будь-яка нечат AI-витрата була тут невидимою, хоча коректно писалась
    * у usage_log і показувалась іншою адмінською вкладкою (/api/admin/usage).
-   * Токени для нечат-викликів у usage_log не зберігаються окремим полем
-   * (схема usage_log має лише cost_usd, не input/output tokens), тож для
-   * таких записів tokens чесно лишається 0, а не вигаданим числом —
-   * вартість же враховується завжди.
+   * Токени Nano Banana 3 надходять із метаданих провайдера в usage_log.
+   * Відомі витрати враховуються незалежно від наявності лічильників.
    */
   app.get('/api/admin/ai/analytics', requireAdmin, async (_req, res) => {
     const [sessions, messages, usage] = await Promise.all([
@@ -1056,10 +1075,10 @@ export function registerAdminRoutes(app: Express): void {
 
     const modelOf = new Map(sessions.map((s) => [s.id, s.modelId]));
     const dayKey = (iso: string) => iso.slice(0, 10);
-    const successfulUsage = usage.filter((r) => r.success);
+    const recordedUsage = usage.filter((r) => r.success || r.imageTokenUsage);
     // Нечат-витрати — усе, що НЕ пішло через чат-сесії (щоб не рахувати
     // чат двічі: він уже точно врахований через chat_messages нижче).
-    const nonChatUsage = successfulUsage.filter((r) => r.context !== CHAT_USAGE_CONTEXT);
+    const nonChatUsage = recordedUsage.filter((r) => r.context !== CHAT_USAGE_CONTEXT);
 
     // Останні 7 днів — токени й вартість по репліках асистента (чат) +
     // вартість решти AI-викликів продукту з usage_log за той самий день.
@@ -1067,11 +1086,11 @@ export function registerAdminRoutes(app: Express): void {
     for (let i = 6; i >= 0; i--) {
       const key = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10);
       const dayMsgs = messages.filter((m) => m.role === 'assistant' && dayKey(m.createdAt) === key);
-      const tokens = dayMsgs.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0);
+      const dayUsage = nonChatUsage.filter((r) => dayKey(r.timestamp) === key);
+      const tokens = dayMsgs.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0)
+        + dayUsage.reduce((s, r) => s + (r.imageTokenUsage?.total ?? 0), 0);
       const chatCost = dayMsgs.reduce((s, m) => s + (m.costUsd || 0), 0);
-      const otherCost = nonChatUsage
-        .filter((r) => dayKey(r.timestamp) === key)
-        .reduce((s, r) => s + r.costUsd, 0);
+      const otherCost = dayUsage.reduce((s, r) => s + r.costUsd, 0);
       velocity.push({ day: key, tokens, cost: chatCost + otherCost });
     }
     const maxTokens = Math.max(...velocity.map((v) => v.tokens), 1);
@@ -1081,8 +1100,7 @@ export function registerAdminRoutes(app: Express): void {
 
     // Розподіл витрат за моделями: спершу чат (модель береться з сесії
     // репліки, токени точні), потім усі решта AI-інструментів продукту з
-    // usage_log за реальним model_id (токени невідомі на цьому рівні — 0,
-    // а не вигадані; вартість же завжди реальна).
+    // usage_log за model_id і токенами, які повернув провайдер.
     const byModel = new Map<string, { cost: number; tokens: number }>();
     let totalTokens = 0;
     let totalCost = 0;
@@ -1100,7 +1118,10 @@ export function registerAdminRoutes(app: Express): void {
       const model = r.modelId || r.engineId || 'невідомо';
       const row = byModel.get(model) || { cost: 0, tokens: 0 };
       row.cost += r.costUsd;
+      const tokens = r.imageTokenUsage?.total ?? 0;
+      row.tokens += tokens;
       byModel.set(model, row);
+      totalTokens += tokens;
       totalCost += r.costUsd;
     }
     const costDistribution = [...byModel.entries()]
@@ -1222,7 +1243,7 @@ export function registerAdminRoutes(app: Express): void {
     ]);
 
     const paidPayments = payments.filter((p) => p.status === 'paid');
-    const successfulUsage = usageRecords.filter((r) => r.success);
+    const successfulUsage = usageRecords.filter((r) => r.success || r.costUsd > 0);
     const imageUsage = successfulUsage.filter((r) => r.kind === 'image');
     const textUsage = successfulUsage.filter((r) => r.kind === 'text');
 
