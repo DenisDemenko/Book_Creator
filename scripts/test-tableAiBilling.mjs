@@ -23,16 +23,23 @@ function fixture({ paid = true, expires = '2099-01-01', status = 'active', avail
     readBridgeSettings: async () => ({ key: 'secret' }),
     findUserByFirebaseUid: async uid => uid === 'firebase-user' ? { id: 'studio-user', disabled } : undefined,
     resolveSubscription: async () => ({ plan: paid ? 'pro' : 'free', status, currentPeriodEnd: expires }),
+    NANO_BANANA_3_ENGINE: 'nano-banana-3',
+    constructorImageQuotes: async (size, aspect, options) => ({
+      editions: options ? [{
+        id: 'nano-banana-3', modelId: 'gemini-nano-banana-3', credits: 66, available: true,
+        quoteHash: [size, aspect, options.outputFormat, options.thinkingLevel].join('/'),
+      }] : [],
+    }),
     PLANS: { free: {}, pro: {} }, getDb: () => db, isAvailable: () => available, creditsEnabled: () => gate,
     syncCredits: async () => wallet.getBalance('studio-user'),
     creditsForCostUsd: () => cost, priceForImage: () => 0.034,
     IMAGE_PRICING: { 'gpt-image': { get modelId() { return model; } } },
   });
   register({ post: (_path, fn) => { handler = fn; } });
-  async function request(action, { key = 'secret', firebaseUid = 'firebase-user', model = 'gpt-image-1.5', jobKey = `table:${randomUUID()}`, marketplaceDomeAdmin } = {}) {
+  async function request(action, { key = 'secret', firebaseUid = 'firebase-user', model = 'gpt-image-1.5', jobKey = `table:${randomUUID()}`, marketplaceDomeAdmin, ...selection } = {}) {
     let code = 200, body;
     const res = { status: value => { code = value; return res; }, json: value => { body = value; return res; } };
-    await handler({ get: () => key, params: { action }, body: { firebaseUid, jobKey, model, marketplaceDomeAdmin } }, res);
+    await handler({ get: () => key, params: { action }, body: { firebaseUid, jobKey, model, marketplaceDomeAdmin, ...selection } }, res);
     return { code, body, jobKey };
   }
   return { request, wallet, db, providerCalls: () => calls, setCost: value => { cost = value; }, setModel: value => { model = value; } };
@@ -79,6 +86,27 @@ test('active subscriber reserves then settles the exact Studio catalog price, id
   assert.equal(f.wallet.getBalance('studio-user').reserved, 0);
   assert.equal(f.wallet.listLedger('studio-user').filter(r => r.kind === 'charge').length, 1); f.db.close();
 });
+test('Room Studio Nano Banana 3 requires a paid subscription and reserves the quoted price', async () => {
+  const request = { engine: 'nano-banana-3', roomRender: true, imageSize: '2K', aspectRatio: '16:9',
+    outputFormat: 'png', thinkingLevel: 'high', quoteHash: '2K/16:9/png/high' };
+  const free = fixture({ paid: false });
+  const subscriber = fixture();
+  try {
+    assert.equal((await free.request('reserve', request)).code, 403);
+    assert.equal(free.wallet.getBalance('studio-user').reserved, 0);
+    assert.equal((await subscriber.request('reserve', { ...request, roomRender: false })).code, 409);
+    assert.equal((await subscriber.request('reserve', { ...request, outputFormat: 'jpeg' })).code, 409);
+    const reserved = await subscriber.request('reserve', request);
+    assert.equal(reserved.body.credits, 66);
+    assert.equal(subscriber.wallet.getBalance('studio-user').reserved, 66);
+    assert.equal((await subscriber.request('settle', { jobKey: reserved.jobKey })).code, 200);
+    assert.equal(subscriber.wallet.getBalance('studio-user').available, 134);
+  } finally {
+    free.db.close();
+    subscriber.db.close();
+  }
+});
+
 test('failure returns reserved funds exactly once', async () => {
   const f = fixture(); const start = await f.request('reserve');
   await f.request('release', { jobKey: start.jobKey }); await f.request('release', { jobKey: start.jobKey });
