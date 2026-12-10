@@ -11,7 +11,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { Book, UserRole } from '../types';
-import { hasPermission } from '../utils/rbac';
+import { canAccessTab, hasPermission } from '../utils/rbac';
 import { readBookBackupZip, BookBackupManifest } from '../utils/bookBackup';
 import {importEngineeringDocument} from '../utils/importEngineeringDocument';
 import {readStagedEngineering,clearStagedEngineering} from '../utils/engineeringHandoff';
@@ -21,7 +21,7 @@ interface ImportBookModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentRole: UserRole;
-  onImportBook: (book: Book, manifest: BookBackupManifest | null) => void;
+  onImportBook: (book: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor') => void;
 }
 
 type Stage = 'pick' | 'loading' | 'preview' | 'error';
@@ -41,22 +41,27 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string>('');
 
   const allowed = hasPermission(currentRole, 'canImportBook');
+  const [engineeringTarget, setEngineeringTarget] = useState<'pdf-editor' | undefined>();
 
   const stagedId=useRef<string|null>(null);
   useEffect(()=>{
     if(!isOpen||!allowed)return;
-    const id=new URLSearchParams(window.location.search).get('engineering');
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('engineering');
     if(!id)return;
     stagedId.current=id;
+    const target = params.get('engineeringTarget') === 'pdf-editor' ? 'pdf-editor' : undefined;
+    setEngineeringTarget(undefined);
     setFileName('FusionLab-document.flengineering');setStage('loading');
     let cancelled=false;
-    void readStagedEngineering(id).then(json=>importEngineeringDocument(new Blob([json]),currentRole)).then(book=>{if(!cancelled){setPendingBook(book);setManifest(null);setStage('preview');}}).catch(error=>{if(!cancelled){setErrorMessage(error instanceof Error?error.message:String(error));setStage('error');}});
+    void readStagedEngineering(id).then(json=>importEngineeringDocument(new Blob([json]),currentRole)).then(book=>{if(!cancelled){setPendingBook(book);setManifest(null);setEngineeringTarget(target);setStage('preview');}}).catch(error=>{if(!cancelled){setErrorMessage(error instanceof Error?error.message:String(error));setStage('error');}});
     return ()=>{cancelled=true;};
   },[isOpen,allowed,currentRole]);
   if (!isOpen) return null;
 
   const reset = () => {
     setStage('pick');
+    setEngineeringTarget(undefined);
     setFileName('');
     setPendingBook(null);
     setManifest(null);
@@ -71,6 +76,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
 
   const handleFileSelected = async (file: File) => {
     setFileName(file.name);
+    setEngineeringTarget(undefined);
     setStage('loading');
     try {
       const { book, manifest: m } = /\.flengineering$/i.test(file.name) ? {book:await importEngineeringDocument(file,currentRole),manifest:null} : await readBookBackupZip(file);
@@ -100,8 +106,8 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
 
   const handleConfirm = () => {
     if (!pendingBook || !allowed) return;
-    if(stagedId.current){void clearStagedEngineering(stagedId.current).catch(()=>{});const url=new URL(window.location.href);url.searchParams.delete('engineering');window.history.replaceState({},'',url.toString());stagedId.current=null;}
-    onImportBook(pendingBook, manifest);
+    if(stagedId.current){void clearStagedEngineering(stagedId.current).catch(()=>{});const url=new URL(window.location.href);url.searchParams.delete('engineering');url.searchParams.delete('engineeringTarget');window.history.replaceState({},'',url.toString());stagedId.current=null;}
+    onImportBook(pendingBook, manifest, engineeringTarget);
     reset();
     onClose();
   };
@@ -234,7 +240,13 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
 
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{t('importBookModal.overwriteWarning')}</span>
+                <span>{pendingBook.engineeringDocument
+                  ? engineeringTarget === 'pdf-editor'
+                    ? canAccessTab(currentRole, 'pdf-editor')
+                      ? 'Буде створено окремий проєкт, який відкриється в PDF-редакторі Nova Studio. Геометрія креслення не зміниться.'
+                      : 'Ця роль не має доступу до PDF-редактора. Новий проєкт відкриється в доступному розділі Nova Studio.'
+                    : 'Буде відкрито новий проєкт із кресленням.'
+                  : t('importBookModal.overwriteWarning')}</span>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
