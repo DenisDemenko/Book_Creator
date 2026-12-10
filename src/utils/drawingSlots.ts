@@ -74,7 +74,7 @@ export async function detectBookDrawingSlots(bytes:Uint8Array,onPage?:(current:n
  const declared=await declaredDrawingSlots(bytes);
  const lib=await import('pdfjs-dist');
  if(!lib.GlobalWorkerOptions.workerSrc)lib.GlobalWorkerOptions.workerSrc=(await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
- const task=lib.getDocument({data:new Uint8Array(bytes),isEvalSupported:false});
+ const task=lib.getDocument({data:new Uint8Array(bytes)});
  try{
   const doc=await task.promise;
   const plan:SheetSlots[]=[];
