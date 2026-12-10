@@ -1,5 +1,6 @@
 import { storyWorldSchema, WIZARD_STEPS } from '../shared/storyWorld';
 import { z } from 'zod';
+import { PHOTO_DRAFT_INSTRUCTION_MODES } from '../shared/photoDraftContract';
 import { BOOK_SCENARIOS, STORY_MODELS } from '../shared/wizardScenarios';
 const source=z.object({
  id:z.string().min(1).max(160),kind:z.enum(['file','photo','url','note']),title:z.string().max(300),
@@ -22,7 +23,7 @@ const schema=z.object({
  targetCastSize:z.number().int().min(0).max(20).optional(),sourceMaterials:z.array(source).max(20).refine(v=>new Set(v.map(s=>s.id)).size===v.length).optional(),
  sourcesPermission:z.boolean().optional(),useAi:z.boolean().optional(),reviewConfirmed:z.boolean().optional(),structureConfirmed:z.boolean().optional(),
  compositionPlan:z.string().max(100000).optional(),synopsis:z.string().max(100000).optional(),
- technical:z.object({mode:z.enum(['assembly','operation']),title:z.string().max(500),modelCode:z.string().max(500),goal:z.string().max(10000),proposal:z.unknown().optional()}).optional(),
+ technical:z.object({mode:z.enum(PHOTO_DRAFT_INSTRUCTION_MODES),title:z.string().max(500),modelCode:z.string().max(500),goal:z.string().max(10000),proposal:z.unknown().optional()}).optional(),
 }).passthrough();
 export function validateWizardPatch(patch:unknown):void {
  const result=schema.safeParse(patch);

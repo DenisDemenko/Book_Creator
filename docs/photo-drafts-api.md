@@ -118,7 +118,7 @@ B (Python-сервіс GrabFusion). Їхню узгодженість перев
 Подробиці:
 
 - **`POST /photo-drafts`** — тіло `{ kind, title?, craft?, audience?, level?, bookId?, newBookTitle?, instructionMode?, modelCode? }`.
-  `instructionMode` (`assembly` — складання, `operation` — користування; без нього `assembly`) і `modelCode`
+  `instructionMode` (`assembly` — складання, `operation` — користування, `manufacturing` — виробництво; без нього `assembly`) і `modelCode`
   (код або модель виробу) — для `kind: instruction`; режим у курсу чи книги → `400 bad_input`.
   Для `book` передайте `bookId` власної книги (`404 book_not_found`) або `newBookTitle` для нової книги з фото й нотаток.
   Для `manuscript` ці поля визначають книгу для набраного рукопису. Передавання обох полів разом і використання `newBookTitle` для інших видів → `400 bad_input`. Понад

@@ -2,7 +2,7 @@
  * Тести реєстру типів документа конструктора інструкцій.
  * Запуск: npm run test:instruction-types
  *
- * Головне, що тут стережеться: усі 4 типи мають однаковий каркас розділів
+ * Головне, що тут стережеться: усі 5 типів мають однаковий каркас розділів
  * (ту саму множину ключів `InstructionSectionKey`) — бо компонент
  * (InstructionBuilderView.tsx) індексує `type.sections[key]` без перевірки
  * на існування; якщо в новому типі забракне ключа, це впаде тільки в
@@ -19,10 +19,10 @@ const t = (n: string, c: boolean, e = '') => { c ? pass++ : fail++; console.log(
 
 console.log('\nСклад реєстру:');
 {
-  t('чотири типи документа', INSTRUCTION_TYPES.length === 4);
-  t('ідентифікатори — саме ті чотири розгалуження',
-    INSTRUCTION_TYPES.map((x) => x.id).join() === 'assembly,usage,safety,sequence');
-  t('ідентифікатори унікальні', new Set(INSTRUCTION_TYPES.map((x) => x.id)).size === 4);
+  t('п’ять типів документа', INSTRUCTION_TYPES.length === 5);
+  t('ідентифікатори — саме ці п’ять типів',
+    INSTRUCTION_TYPES.map((x) => x.id).join() === 'assembly,usage,manufacturing,safety,sequence');
+  t('ідентифікатори унікальні', new Set(INSTRUCTION_TYPES.map((x) => x.id)).size === 5);
   t('назви карток не порожні', INSTRUCTION_TYPES.every((x) => x.cardTitle.trim().length > 0));
   t('підзаголовки карток не порожні', INSTRUCTION_TYPES.every((x) => x.cardSubtitle.trim().length > 0));
   t('підпис документа — ВЕЛИКИМИ літерами (як у зразку)',
@@ -48,9 +48,9 @@ console.log('\nКожен тип покриває всі 9 розділів (ж�
 console.log('\nПідписи розділів різняться між типами (перемикання типу справді щось міняє):');
 {
   const overviewHeadings = new Set(INSTRUCTION_TYPES.map((x) => x.sections.overview.heading));
-  t('заголовок розділу 1 унікальний для кожного типу', overviewHeadings.size === 4);
+  t('заголовок розділу 1 унікальний для кожного типу', overviewHeadings.size === 5);
   const stepPrefixes = new Set(INSTRUCTION_TYPES.map((x) => x.stepPrefix));
-  t('префікс кроку унікальний для кожного типу', stepPrefixes.size === 4);
+  t('префікс кроку унікальний для кожного типу', stepPrefixes.size === 5);
   // «База знань» — єдиний розділ, що НАВМИСНО однаковий у всіх типів
   // (спільний дослідницький розділ, не частина самого документа).
   const kbHeadings = new Set(INSTRUCTION_TYPES.map((x) => x.sections.knowledgeBase.heading));
@@ -61,6 +61,7 @@ console.log('\nfindInstructionType:');
 {
   t('знаходить складання', findInstructionType('assembly').id === 'assembly');
   t('знаходить використання', findInstructionType('usage').id === 'usage');
+  t('виробництво має власний підпис і контроль якості', findInstructionType('manufacturing').docBadge === 'ІНСТРУКЦІЯ З ВИРОБНИЦТВА' && findInstructionType('manufacturing').sections.finalCheck.heading === 'Контроль якості');
   t('знаходить техніку безпеки', findInstructionType('safety').id === 'safety');
   t('знаходить послідовність дій', findInstructionType('sequence').id === 'sequence');
 }

@@ -21,6 +21,7 @@ import {
   Cloud,
   Download,
   ExternalLink,
+  Factory,
   ListOrdered,
   Loader2,
   Lock,
@@ -105,6 +106,7 @@ const deleteBtnCls = 'p-1.5 text-slate-500 hover:text-rose-300 transition-colors
 const TYPE_ICONS: Record<InstructionDocType, LucideIcon> = {
   assembly: Wrench,
   usage: PlayCircle,
+  manufacturing: Factory,
   safety: ShieldAlert,
   sequence: ListOrdered,
 };

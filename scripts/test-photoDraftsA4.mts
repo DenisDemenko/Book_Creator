@@ -265,6 +265,8 @@ t('невідомий режим — 400 bad_input', (await call('POST', PD, { t
 t('задовгий код виробу — 400', (await call('POST', PD, { token: grab, body: { kind: 'instruction', modelCode: 'я'.repeat(201) } })).status === 400);
 const made = await call('POST', PD, { token: grab, body: { kind: 'instruction', title: 'Полиця ПОЛ-120', instructionMode: 'operation', modelCode: 'ПОЛ-120', craft: 'меблі' } });
 const id: string = made.data.draft.draftId;
+const madeManufacturing = await call('POST', PD, { token: grab, body: { kind: 'instruction', title: 'Виготовлення', instructionMode: 'manufacturing' } });
+t('виробництво можна вибрати при створенні', madeManufacturing.status === 201 && madeManufacturing.data.draft.instructionMode === 'manufacturing' && ok(madeManufacturing, 'DraftResponse'));
 t('режим користування й код виробу збережено', made.data.draft.instructionMode === 'operation' && made.data.draft.modelCode === 'ПОЛ-120' && ok(made, 'DraftResponse'));
 const patched = await call('PATCH', `${PD}/${id}`, { token: grab, body: { ifRevision: made.data.draft.revision, instructionMode: 'assembly', modelCode: 'ПОЛ-121' } });
 t('правка режиму й коду — 200, ревізія +1', patched.status === 200 && patched.data.draft.instructionMode === 'assembly' && patched.data.draft.modelCode === 'ПОЛ-121' && patched.data.draft.revision === made.data.draft.revision + 1 && ok(patched, 'DraftResponse'));
@@ -272,15 +274,17 @@ t('PATCH режиму в курсу — 400', (await call('PATCH', `${PD}/${cour
 const cleared = await call('PATCH', `${PD}/${id}`, { token: grab, body: { ifRevision: patched.data.draft.revision, modelCode: null, instructionMode: 'operation' } });
 t('код виробу можна стерти', cleared.data.draft.modelCode === null && cleared.data.draft.instructionMode === 'operation');
 
-console.log('\nПовний шлях інструкції');
+const manufactured = await call('PATCH', `${PD}/${id}`, { token: grab, body: { ifRevision: cleared.data.draft.revision, instructionMode: 'manufacturing' } });
+t('виробництво можна вибрати в наявній чернетці', manufactured.status === 200 && manufactured.data.draft.instructionMode === 'manufacturing' && ok(manufactured, 'DraftResponse'));
+console.log('\nПовний шлях інструкції з виробництва');
 for (let i = 0; i < 3; i++) await call('POST', `${PD}/${id}/photos`, { token: grab, body: { clientId: `a4-${i}`, image } });
 await flush();
-t('опис кадрів знає режим користування', seen.describe.length === 3 && seen.describe.every((c) => c.kind === 'instruction' && c.instructionMode === 'operation'), JSON.stringify(seen.describe[0]));
+t('опис кадрів знає режим виробництва', seen.describe.length === 3 && seen.describe.every((c) => c.kind === 'instruction' && c.instructionMode === 'manufacturing'), JSON.stringify(seen.describe[0]));
 await call('POST', `${PD}/${id}/structure`, { token: grab });
 await flush();
 let d = await get(id);
 t('структура: кроки на кадр, назва від ШІ не затирає свою', d.status === 'structured' && d.structure.modules[0].lessons.length === 3 && d.title === 'Полиця ПОЛ-120');
-t('промпт структури: користування й межа кроків', /користування готовим виробом/.test(seen.system[0]) && /не більше 20 кроків/.test(seen.system[0]));
+t('промпт структури: виробництво й межа кроків', /виготовлення виробу за технічною документацією/.test(seen.system[0]) && /не більше 20 кроків/.test(seen.system[0]));
 await call('POST', `${PD}/${id}/modules/m-1/generate`, { token: grab });
 await flush();
 d = await get(id);
@@ -289,7 +293,7 @@ const sub = await call('POST', `${PD}/${id}/submit`, { token: grab });
 t('submit — 201, target express за схемою', sub.status === 201 && ok(sub, 'SubmitResponse') && sub.data.target.kind === 'express', JSON.stringify(sub.data).slice(0, 160));
 const ex = expressStore.getDraft(sub.data.target.id)!;
 const exp = ex.payload as any;
-t('експрес-чернетка: технічний напрям, режим користування, власник', ex.userId === 'u-a' && exp.track === 'technical_instruction' && exp.technical.mode === 'operation' && exp.technical.title === 'Полиця ПОЛ-120');
+t('експрес-чернетка: технічний напрям, режим виробництва, власник', ex.userId === 'u-a' && exp.track === 'technical_instruction' && exp.technical.mode === 'manufacturing' && exp.technical.title === 'Полиця ПОЛ-120');
 t('у ній готова пропозиція: 3 кроки з полями й джерелами', exp.technical.proposal.steps.length === 3 && exp.technical.proposal.steps.every((s: any) => s.toolsResources === 'викрутка' && s.warning === 'не перетягувати' && s.successCriterion === 'деталь стоїть рівно' && s.needsVerification === true));
 t('джерел 3, усі з кадром і підтверджені', exp.sourceMaterials.length === 3 && exp.sourceMaterials.every((s: any) => s.kind === 'photo' && s.approved && !!s.assetId));
 t('збережена пропозиція проходить перевірку майстра', throws(() => technical.parseTechnicalProposal(JSON.stringify(exp.technical.proposal), exp.sourceMaterials)) === '');

@@ -1,5 +1,5 @@
 import type {Instruction,InstructionStepImage} from '../types';
-import type {TechnicalProposal,TechnicalSettings} from '../../shared/technicalInstruction';
+import {technicalInstructionDocType,type TechnicalProposal,type TechnicalSettings} from '../../shared/technicalInstruction';
 import type {WizardSource} from '../../shared/wizardScenarios';
 import {createEmptyInstruction,instructionUid} from './instructionDraft';
 import {LIBRARY_MEDIA_PREFIX} from './libraryMediaUrl';
@@ -16,7 +16,7 @@ export function stepImagesFromSources(sourceIds:string[]|undefined,sources:Wizar
  return out;
 }
 export function technicalProposalToInstruction(proposal:TechnicalProposal,settings:TechnicalSettings,sources:WizardSource[]):Instruction{
- const doc=createEmptyInstruction(settings.mode==='operation'?'usage':'assembly');
+ const doc=createEmptyInstruction(technicalInstructionDocType(settings.mode));
  return {...doc,title:proposal.title,modelCode:proposal.modelCode,description:proposal.description,sourceBased:true,
   materials:proposal.materials.map(m=>({...m,id:instructionUid('mat')})),
   tools:proposal.tools,warnings:proposal.warnings,finalChecks:proposal.finalChecks,

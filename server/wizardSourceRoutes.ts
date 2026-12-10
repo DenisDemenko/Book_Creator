@@ -9,6 +9,7 @@ import { importTechnicalUrl, searchTechnicalResources } from './technicalSources
 import { technicalInstructionPrompt, parseTechnicalProposal, technicalInputHash } from './technicalInstruction';
 import { buildCharacterFromImagePrompt, characterFromImageSystemInstruction } from './characterFromImagePrompt';
 import type { TechnicalSettings } from '../shared/technicalInstruction';
+import { PHOTO_DRAFT_INSTRUCTION_MODES } from '../shared/photoDraftContract';
 
 type Ask=(req:any,label:string,system:string,prompt:string)=>Promise<{text:string}>;
 export interface WizardSourceDeps {
@@ -68,7 +69,7 @@ export function registerWizardSourceRoutes(app:Express,deps:WizardSourceDeps={})
    if(!draft||draft.userId!==String(req.principal!.id))throw new DraftValidationError('Чернетка недоступна.',404);
    assertDraftRevision(draft,req.body?.expectedRevision);
    const settings=draft.payload.technical as unknown as TechnicalSettings|undefined;
-   if(!settings||!['assembly','operation'].includes(settings.mode)||!settings.title?.trim())throw new DraftValidationError('Вкажіть виріб і тип інструкції.');
+   if(!settings||!PHOTO_DRAFT_INSTRUCTION_MODES.includes(settings.mode)||!settings.title?.trim())throw new DraftValidationError('Вкажіть виріб і тип інструкції.');
    const sources=(draft.payload.sourceMaterials??[]).filter(s=>s.approved&&s.text.trim());
    if(!sources.length)throw new DraftValidationError('Підтвердьте хоча б одне джерело перед генерацією.');
    for(const source of sources.filter(s=>s.assetId)){

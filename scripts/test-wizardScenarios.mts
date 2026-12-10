@@ -45,6 +45,10 @@ assert.throws(()=>parseTechnicalProposal(JSON.stringify(proposal),[{...source,ap
 check('unapproved source cannot support technical step',true);
 check('assembly prompt forbids invented numerical specs',technicalInstructionPrompt(settings,[source]).system.includes('Не вигадуй розмірів'));
 check('operation has its own prompt',technicalInstructionPrompt({...settings,mode:'operation'},[source]).prompt.includes('покрокове використання'));
+const manufacture={...settings,mode:'manufacturing' as const};
+const manufacturePrompt=technicalInstructionPrompt(manufacture,[source]);
+check('manufacturing has a drawing-specific prompt without invented tolerances',manufacturePrompt.prompt.includes('покрокове виготовлення за кресленням') && manufacturePrompt.prompt.includes('допуски й налаштування устаткування не домислюй'));
+check('manufacturing proposal keeps its document type in the editor',technicalProposalToInstruction(proposal,manufacture,[source]).docType==='manufacturing');
 const doc=technicalProposalToInstruction(parsed,settings,[source]);
 check('proposal reuses instruction type and keeps provenance',doc.docType==='assembly'&&doc.sourceBased&&doc.steps[0].needsVerification&&doc.knowledgeBase[0].id==='s1');
 check('AI cannot approve its own technical step',technicalProposalToInstruction({...parsed,steps:parsed.steps.map(s=>({...s,needsVerification:false}))},settings,[source]).steps[0].needsVerification);
