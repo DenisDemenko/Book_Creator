@@ -185,4 +185,14 @@ export function registerDrawingMaterialPhoneRoutes(app:Express,now?:()=>Date){
   const auth=requireExternalToken(now), base='/api/external/v1/photo-drafts/drawing-materials/books';
   app.get(base,auth,wrap(async(req,res)=>res.json({books:await listEngineeringBooks(owner(req))})));
   registerSheetRoutes(app,base,auth);
+  app.get(base+'/:bookId/pdf',auth,wrap(async(req,res)=>{
+    const drawing=await sheetSet(await getBook(String(req.params.bookId)),owner(req));
+    res.set({
+      'Content-Type':'application/pdf',
+      'Content-Disposition':'inline; filename="FusionLab-DSTU.pdf"',
+      'X-Content-Type-Options':'nosniff',
+      'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; object-src 'none'",
+    });
+    return res.send(drawing.bytes);
+  }));
 }
