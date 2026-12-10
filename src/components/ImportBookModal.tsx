@@ -41,6 +41,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string>('');
 
   const allowed = hasPermission(currentRole, 'canImportBook');
+  const isDrawingImport=Boolean(pendingBook?.engineeringDocument);
   const [engineeringTarget, setEngineeringTarget] = useState<'pdf-editor' | undefined>();
 
   const stagedId=useRef<string|null>(null);
@@ -126,8 +127,8 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
               <FolderOpen className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">{t('importBookModal.heading')}</h2>
-              <p className="text-xs text-slate-400 mt-0.5">{t('importBookModal.desc')}</p>
+              <h2 className="text-lg font-bold text-white">{isDrawingImport?'Імпорт креслення з Fusion Lab':t('importBookModal.heading')}</h2>
+              <p className="text-xs text-slate-400 mt-0.5">{isDrawingImport?'PDF та пояснювальний текст буде відкрито в окремому проєкті.':t('importBookModal.desc')}</p>
             </div>
           </div>
           <button
@@ -202,7 +203,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
               <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-start gap-3">
                 <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-bold text-emerald-300">{t('importBookModal.readyHeading')}</p>
+                  <p className="font-bold text-emerald-300">{isDrawingImport?'Креслення отримано':t('importBookModal.readyHeading')}</p>
                   <p className="text-emerald-100/80 mt-1 font-mono">{fileName}</p>
                 </div>
               </div>
@@ -263,7 +264,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
                   className="px-6 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold transition-colors flex items-center gap-2 shadow-md"
                 >
                   <FileArchive className="w-4 h-4 stroke-[2.5]" />
-                  <span>{t('importBookModal.confirmSubmit')}</span>
+                  <span>{isDrawingImport?'Відкрити креслення':t('importBookModal.confirmSubmit')}</span>
                 </button>
               </div>
             </div>
