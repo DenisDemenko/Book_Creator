@@ -281,7 +281,8 @@ export const AuthoritativePdfPreview: React.FC<AuthoritativePdfPreviewProps> = (
           </object>
         </div>
       )}
-      <EngineeringAppendixPanel key={book.id} basePdf={pdfBlob} basePages={pageCount} ready={!!pdfUrl && !stale && format==='digital' && authoritative && !rendering} initialAppendix={initialAppendix}/>
+      <EngineeringAppendixPanel key={book.id} bookId={book.id} basePdf={pdfBlob} basePages={pageCount} ready={!!pdfUrl && !stale && format==='digital' && authoritative && !rendering} initialAppendix={initialAppendix}/>
     </section>
   );
 };
+

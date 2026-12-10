@@ -1,4 +1,6 @@
-import { PDFDocument, PDFDict, PDFName, PDFStream, PDFArray, type PDFObject } from 'pdf-lib';
+import { PDFDocument, PDFDict, PDFName, PDFStream, PDFArray, rgb, type PDFObject, type PDFFont } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import type { SheetMaterial } from './drawingMaterials';
 
 export const MAX_APPENDIX_BYTES = 20 * 1024 * 1024;
 export const MAX_APPENDIX_TOTAL = 60 * 1024 * 1024;
@@ -7,7 +9,7 @@ const MAX_DRAWING_PAGES = 30;
 const MAX_BOOK_PAGES = 1000;
 const ISO_MM = [[841,1189],[594,841],[420,594],[297,420],[210,297]] as const;
 const PT_PER_MM = 72 / 25.4;
-export type DrawingAppendix = { name: string; bytes: Uint8Array };
+export type DrawingAppendix = { name: string; bytes: Uint8Array; materials?: readonly SheetMaterial[] };
 export type AppendixInfo = { name: string; pages: number; formats: string[] };
 export type AppendixRange = AppendixInfo & { first: number; last: number };
 
@@ -67,30 +69,76 @@ async function loadAppendix(input: DrawingAppendix) {
 export async function inspectEngineeringAppendix(input: DrawingAppendix): Promise<AppendixInfo> {
   return (await loadAppendix(input)).info;
 }
+function wrapNote(text:string,font:PDFFont,width:number,size:number){
+  const rows:string[]=[];
+  for(const line of text.split(/\r?\n/)){
+    let row='';
+    for(const letter of Array.from(line)){
+      if(row&&font.widthOfTextAtSize(row+letter,size)>width){rows.push(row.trimEnd());row=letter.trimStart();}
+      else row+=letter;
+    }
+    rows.push(row.trimEnd());
+  }
+  return rows;
+}
+async function addMaterialPage(book:PDFDocument,font:PDFFont,m:SheetMaterial,index:number){
+  if(!m.text.trim()&&!m.image)throw Error('Матеріал аркуша порожній.');
+  if(Array.from(m.text).length>1200)throw Error('Матеріал аркуша надто довгий.');
+  const page=book.addPage([210*PT_PER_MM,297*PT_PER_MM]);
+  const ink=rgb(.08,.13,.20), label=rgb(.17,.35,.43), top=page.getHeight()-70;
+  const left=48,right=page.getWidth()-48,w=right-left;
+  page.drawText('Матеріал до креслення · аркуш '+m.sheet,{x:left,y:top,font,size:17,color:ink});
+  page.drawText('Додаток '+index+' · оригінальний аркуш не змінено',{x:left,y:top-24,font,size:10,color:label});
+  page.drawLine({start:{x:left,y:top-34},end:{x:right,y:top-34},thickness:.6,color:label});
+  let y=top-48;
+  if(m.image){
+    const head='data:image/jpeg;base64,';
+    if(!m.image.startsWith(head)||m.image.length>2097175)throw Error('Некоректне фото матеріалу.');
+    const img=await book.embedJpg(m.image);
+    const size=img.scaleToFit(w,330);
+    page.drawImage(img,{x:left+(w-size.width)/2,y:y-size.height,width:size.width,height:size.height});
+    y-=size.height+22;
+  }
+  const content=m.text.replace(/[\t\u0000-\u0008\u000b-\u001f\u007f]/g,' ');
+  const rows=wrapNote(content,font,w,11);
+  if(y-(rows.length-1)*15<46)throw Error('Скоротіть текст матеріалу або розділіть його на кілька записів.');
+  for(const row of rows){if(row)page.drawText(row,{x:left,y,font,size:11,color:ink});y-=15;}
+}
 /** Append only. No rasterization, rescaling, reflow, crop, page labels or
  * rewriting of the source drawing title block. Existing book page positions
  * stay stable. The physical range is calculated from the actual PDF bytes. */
-export async function mergeEngineeringAppendices(bookBytes: Uint8Array, appendices: readonly DrawingAppendix[]) {
+export async function mergeEngineeringAppendices(bookBytes: Uint8Array, appendices: readonly DrawingAppendix[], materialFontBytes?:Uint8Array) {
   if (!pdfHeader(bookBytes) || !appendices.length || appendices.length > MAX_APPENDICES ||
       appendices.reduce((sum,a)=>sum+a.bytes.length,0)>MAX_APPENDIX_TOTAL) throw new Error('Перевірте PDF книги та ліміт додатків (10 файлів, 60 МіБ).');
   const book = await PDFDocument.load(bookBytes,{ updateMetadata: false, throwOnInvalidObject: true });
   const bookPages = book.getPageCount();
   if (bookPages < 1 || bookPages > MAX_BOOK_PAGES) throw new Error('Некоректний обсяг PDF книги.');
   const ranges: AppendixRange[] = [];
+  let font:PDFFont|undefined;
+  if(appendices.some(a=>a.materials?.length)){
+    if(!materialFontBytes?.length)throw Error('Не вдалося завантажити український шрифт для матеріалів.');
+    book.registerFontkit(fontkit);
+    font=await book.embedFont(materialFontBytes);
+  }
   let next = bookPages + 1;
   for (const input of appendices) {
     const { doc, info } = await loadAppendix(input);
-    if (next+info.pages-1 > MAX_BOOK_PAGES) throw new Error('Загальний комплект перевищує 1000 сторінок.');
+    const materials=input.materials??[];
+    if(materials.length>32||materials.some(m=>!Number.isInteger(m.sheet)||m.sheet<1||m.sheet>info.pages))throw Error('Є матеріал без відповідного аркуша.');
+    const total=info.pages+materials.length;
+    if (next+total-1 > MAX_BOOK_PAGES) throw new Error('Загальний комплект перевищує 1000 сторінок.');
     const copies = await book.copyPages(doc,doc.getPageIndices());
     for (const [i,copy] of copies.entries()) {
       if (JSON.stringify(geometry(copy)) !== JSON.stringify(geometry(doc.getPage(i)))) {
         throw new Error('Змінено фізичні межі або орієнтацію аркуша. Експорт зупинено.');
       }
       book.addPage(copy);
+      for(const material of materials.filter(m=>m.sheet===i+1))await addMaterialPage(book,font!,material,ranges.length+1);
     }
-    ranges.push({...info,first:next,last:next+info.pages-1});
-    next += info.pages;
+    ranges.push({...info,first:next,last:next+total-1});
+    next += total;
   }
   const bytes = await book.save({updateFieldAppearances:false,addDefaultPage:false});
   return {bytes,bookPages,totalPages:next-1,ranges};
 }
+

@@ -24,6 +24,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SECTION_CONTENT_FIELDS } from './core/collaboration/accessView';
 import { getDb, isAvailable, DATA_DIR } from './db';
+import { drawingMaterialRoot } from './drawingMaterialPath';
 
 export const BOOK_FILES_ROOT = path.join(DATA_DIR, 'books');
 
@@ -172,6 +173,17 @@ export async function getBook(id: string): Promise<StoredBook | null> {
   return row ? rowToBook(row) : null;
 }
 
+/** Owner-only selector for GrabFusion, without book content or photos. */
+export async function listEngineeringBooks(ownerId:string):Promise<Array<{id:string;title:string}>> {
+  if(!ownerId)return [];
+  if(useJson())return (await loadJson()).books
+    .filter(b=>b.ownerId===ownerId&&b.book.engineeringDocument&&!b.book.privateStore)
+    .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,100).map(({id,title})=>({id,title}));
+  return getDb()!.prepare(`SELECT id,title FROM books WHERE owner_id = ? AND json_valid(payload)
+    AND json_type(payload,'$.engineeringDocument.pdfBase64') = 'text'
+    AND coalesce(json_extract(payload,'$.privateStore'),0) = 0 ORDER BY updated_at DESC LIMIT 100`).all(ownerId) as Array<{id:string;title:string}>;
+}
+
 export async function listBooks(ownerId?: string | null): Promise<
   Array<Omit<StoredBook, 'book'>>
 > {
@@ -283,6 +295,7 @@ async function deleteBookSerial(bookId: string): Promise<BookDeletion> {
   await fs.rm(bookDir(bookId), { recursive: true, force: true }).catch((err) => {
     console.error('[bookStore] Не вдалося прибрати теку книги', bookId, err);
   });
+  await fs.rm(drawingMaterialRoot(bookId),{recursive:true,force:true}).catch((err)=>{console.error('[bookStore] drawing materials cleanup',bookId,err);});
   return out;
 }
 
@@ -588,3 +601,4 @@ export async function readArtifact(
     return null;
   }
 }
+

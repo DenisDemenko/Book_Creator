@@ -105,7 +105,7 @@ async function downscale(file, maxSide) {
 function go(view) {
   if (state.view === 'prototype' && view !== 'prototype') leavePrototype();
   state.view = view; clearTimeout(pollTimer);
-  document.getElementById('btn-back').hidden = view !== 'draft' && view !== 'private-draft' && view !== 'prototype';
+  document.getElementById('btn-back').hidden = view !== 'draft' && view !== 'private-draft' && view !== 'prototype' && view !== 'drawing-material';
   document.getElementById('btn-logout').hidden = !state.user;
   render();
 }
@@ -114,7 +114,7 @@ function render(force) {
   if (state.editing && state.view === 'draft') { state.needsRender = true; return; }
   state.needsRender = false;
   app.replaceChildren();
-  const v = { pair: viewPair, choose: viewChoose, 'choose-course': viewChooseCourse, list: viewList, prototype: viewPrototype, create: viewCreate, draft: viewDraft, 'private-draft': viewPrivateDraft, boot: () => h('p', { class: 'muted', text: tr('Завантаження…') }), offline: viewOffline }[state.view];
+  const v = { pair: viewPair, choose: viewChoose, 'choose-course': viewChooseCourse, list: viewList, prototype: viewPrototype, 'drawing-material': viewDrawingMaterial, create: viewCreate, draft: viewDraft, 'private-draft': viewPrivateDraft, boot: () => h('p', { class: 'muted', text: tr('Завантаження…') }), offline: viewOffline }[state.view];
   titleEl.textContent = state.view === 'draft' && state.draft ? (state.draft.title || tr('Чернетка без назви')) : state.view === 'private-draft' && state.privateDraft ? (state.privateDraft.title || tr('Приватна чернетка')) : 'GrabFusion';
   app.append(v());
 }
@@ -398,6 +398,50 @@ function viewPrototype() {
     form.error && h('p', { class: 'err', role: 'alert', text: form.error }));
 }
 
+function viewDrawingMaterial() {
+  const err=h('p',{class:'muted',role:'alert'});
+  const book=h('select',{id:'drawing-book','aria-label':tr('Книга креслень')},h('option',{value:'',text:tr('Виберіть книгу')}));
+  const sheet=h('select',{id:'drawing-sheet','aria-label':tr('Номер аркуша'),disabled:true});
+  const file=h('input',{type:'file',accept:'image/*',id:'drawing-photo'});
+  const note=h('textarea',{id:'drawing-note',maxlength:1200,rows:4,'aria-label':tr('Текст або підпис')});
+  const submit=h('button',{type:'button',class:'primary',disabled:true,text:tr('Надіслати до аркуша')});
+  let target=null,request=0;
+  void api('GET','/drawing-materials/books').then(r=>{
+    for(const b of r.books||[])book.append(h('option',{value:b.id,text:b.title}));
+    if(!(r.books||[]).length)err.textContent=tr('Збережіть у Студії книг книгу з імпортованим комплектом креслень.');
+  }).catch(e=>{err.textContent=e.message;});
+  book.addEventListener('change',async()=>{
+    const run=++request,selected=book.value;target=null;sheet.replaceChildren();sheet.disabled=true;submit.disabled=true;err.textContent='';
+    if(!selected)return;
+    try{
+      const t=await api('GET','/drawing-materials/books/'+encodeURIComponent(selected));
+      if(run!==request)return;
+      target=t;
+      for(const p of t.sheets||[])sheet.append(h('option',{value:p.number,text:tr('Аркуш')+' '+p.number+' · '+p.format}));
+      sheet.disabled=!sheet.options.length;submit.disabled=sheet.disabled;
+    }catch(e){if(run===request)err.textContent=e.message;}
+  });
+  submit.addEventListener('click',async()=>{
+    if(!target||!sheet.value||submit.disabled)return;
+    if(!file.files?.length&&!note.value.trim()){err.textContent=tr('Додайте фото або текст.');return;}
+    const chosen=target,number=sheet.value,form=new FormData();
+    form.set('digest',chosen.digest);form.set('sheet',number);form.set('text',note.value);
+    if(file.files?.[0])form.set('file',file.files[0]);
+    book.disabled=true;sheet.disabled=true;submit.disabled=true;err.textContent='';
+    try{
+      await api('POST','/drawing-materials/books/'+encodeURIComponent(chosen.bookId)+'/materials',form,true);
+      file.value='';note.value='';toast(tr('Матеріал додано до аркуша')+' '+number);
+    }catch(e){err.textContent=e.message;}
+    finally{book.disabled=false;sheet.disabled=false;submit.disabled=false;}
+  });
+  return h('section',{class:'card'},
+    h('h2',{text:tr('Фото й текст до аркуша креслення')}),
+    h('label',{for:'drawing-book',text:tr('Книга креслень')}),book,
+    h('label',{for:'drawing-sheet',text:tr('Номер аркуша')}),sheet,
+    h('label',{for:'drawing-photo',text:tr('Фотографія')}),file,
+    h('label',{for:'drawing-note',text:tr('Текст або підпис')}),note,submit,err);
+}
+
 function viewList() {
   const box = h('div');
   box.append(h('div', { class: 'row', style: 'margin-bottom:12px' }, h('h2', { class: 'grow', text: tr('Чернетки') }),
@@ -406,6 +450,10 @@ function viewList() {
     h('h3', { text: tr('Герой з фото') }),
     h('p', { class: 'muted', text: tr('Створіть героя для наявної книги за фото прототипу.') }),
     h('button', { class: 'primary', type: 'button', id: 'btn-character-prototype', text: tr('Додати героя з фото'), onclick: () => openPrototype() })));
+  box.append(h('section', { class: 'card' },
+    h('h3', { text: tr('Матеріал до креслення') }),
+    h('p', { class: 'muted', text: tr('Виберіть збережену книгу й аркуш, додайте фотографію або текст.') }),
+    h('button', { class: 'primary', type: 'button', id: 'btn-drawing-material', text: tr('Додати до аркуша'), onclick: () => go('drawing-material') })));
   if (!state.drafts.length && !(state.privateDrafts || []).length) box.append(h('p', { class: 'muted', text: tr('Поки порожньо. Натисніть «Нова чернетка» й оберіть, що створюєте: інструкцію, курс або книгу.') }));
   for (const d of state.drafts) {
     const status = textPages(d) && d.status === 'collecting' ? 'збір сторінок' : STATUS[d.status];
@@ -1793,3 +1841,4 @@ installBtn.addEventListener('click', async () => {
 })();
 // Повернулись у застосунок із фону — надсилаємо те, що назбиралось без звʼязку.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && navigator.onLine && state.queue && state.queue.length) flushQueue(); });
+
