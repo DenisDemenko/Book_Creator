@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {detectBookDrawingSlots,type SheetSlots} from '../../utils/drawingSlots';
-import {compactJpeg,drawingDigest,drawingMaterialsApi,type SheetMaterial,type SheetTargets} from '../../utils/drawingMaterials';
+import {compactJpeg,drawingDigest,drawingMaterialsApi,DrawingMaterialsHttpError,type SheetMaterial,type SheetTargets} from '../../utils/drawingMaterials';
 
 export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,withBlocks,onBlocks,onSlotPlan}:{bookId:string;bytes:Uint8Array;locked:boolean;onMaterials:(rows:SheetMaterial[])=>void;onReady:(ready:boolean)=>void;withBlocks:boolean;onBlocks:(enabled:boolean)=>void;onSlotPlan:(plan:SheetSlots[])=>void}){
   const [target,setTarget]=useState<SheetTargets|null>(null),[items,setItems]=useState<SheetMaterial[]>([]);
@@ -9,14 +9,26 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
   const [error,setError]=useState(''),[status,setStatus]=useState(''),[refresh,setRefresh]=useState(0);
   useEffect(()=>{
     let active=true;
+    const controller=new AbortController();
     setTarget(null);onReady(false);setError('');
+    const readTarget=async()=>{
+      for(let attempt=0;;attempt++){
+        try{return await drawingMaterialsApi<SheetTargets>(bookId,'',{signal:controller.signal});}
+        catch(e){
+          // The new book is opened locally while its cloud mirror is still saving.
+          if(!active||!(e instanceof DrawingMaterialsHttpError)||e.status!==404||attempt>=3)throw e;
+          await new Promise<void>(resolve=>window.setTimeout(resolve,[500,1500,3000][attempt]));
+          if(!active)throw e;
+        }
+      }
+    };
     void (async()=>{
-      const [digest,next]=await Promise.all([drawingDigest(bytes),drawingMaterialsApi<SheetTargets>(bookId)]);
+      const [digest,next]=await Promise.all([drawingDigest(bytes),readTarget()]);
       if(digest!==next.digest)throw Error('Збережіть поточну книгу з цим PDF, щоб телефон бачив саме ці аркуші.');
-      const r=await drawingMaterialsApi<{materials:SheetMaterial[]}>(bookId,'/materials?digest='+digest);
+      const r=await drawingMaterialsApi<{materials:SheetMaterial[]}>(bookId,'/materials?digest='+digest,{signal:controller.signal});
       if(active){setTarget(next);setSheet(n=>Math.min(n,next.sheets.length));setItems(r.materials);onMaterials(r.materials);onSlotPlan(next.sheets.flatMap(p=>p.slots?.length?[{sheet:p.number,slots:p.slots}]:[]));onReady(true);}
     })().catch(e=>{if(active)setError(e instanceof Error?e.message:String(e));});
-    return ()=>{active=false;};
+    return ()=>{active=false;controller.abort();};
   },[bookId,bytes,onMaterials,onReady,onSlotPlan,refresh]);
   useEffect(()=>{
     const check=()=>{if(document.visibilityState==='visible')setRefresh(n=>n+1);};
@@ -88,7 +100,7 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
       </div>)}
       <p className="text-xs text-slate-400">Усього в комплекті: {items.length} матеріалів.</p>
     </>}
-    {error&&<p role="alert" className="text-sm text-rose-300">{error}</p>}
+    {error&&<p role="alert" className="text-sm text-amber-200">Матеріали GrabFusion поки недоступні: {error} Це не заважає переглянути або зберегти PDF креслення.</p>}
     {status&&<p role="status" className="text-sm text-emerald-300">{status}</p>}
   </fieldset>;
 }
