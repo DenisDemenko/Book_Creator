@@ -1592,14 +1592,14 @@ function StudioApp() {
   // доступно ролям з дозволом canImportBook (admin/writer/translator/
   // designer/publisher; читач і гість — ні, кнопка й модалка для них не
   // рендеряться, а ImportBookModal додатково перевіряє дозвіл сама).
-  const handleImportBook = (importedBook: Book, manifest: BookBackupManifest | null) => {
+  const handleImportBook = (importedBook: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor') => {
     setBook(importedBook);
     const firstChapter = importedBook.chapters[0];
     setActiveChapterId(firstChapter?.id || '');
     setActiveSectionId(firstChapter?.sections[0]?.id || '');
     persistBook(importedBook);
     // Т6.3: «Імпортувати проєкт» — точка запуску опитувальника ролі (§3).
-    launchOnboarding({ source: 'import_project', projectId: importedBook.id, projectType: 'book', projectTitle: importedBook.title });
+    if (target !== 'pdf-editor') launchOnboarding({ source: 'import_project', projectId: importedBook.id, projectType: 'book', projectTitle: importedBook.title });
 
     addLogEntry(
       'Імпорт книги з ZIP',
@@ -1613,7 +1613,12 @@ function StudioApp() {
 
     setSaveToast(importedBook.engineeringDocument ? `Документ «${importedBook.title}» відкрито для редагування.` : `Книгу «${importedBook.title}» успішно відкрито з ZIP!`);
     setTimeout(() => setSaveToast(null), 4000);
-    setCurrentTab(importedBook.chapters.length > 0 ? 'editor' : 'start');
+    const role = auth.user?.role ?? currentRole;
+    if (target === 'pdf-editor' && importedBook.engineeringDocument) {
+      setCurrentTab(canAccessTab(role, 'pdf-editor') ? 'pdf-editor' : getDefaultTabForRole(role));
+    } else {
+      setCurrentTab(importedBook.chapters.length > 0 ? 'editor' : 'start');
+    }
   };
 
   /**
