@@ -48,3 +48,37 @@ def test_phone_selects_exact_sheet_and_forwards_text_and_compressed_jpeg():
         assert max(Image.open(BytesIO(base64.b64decode(body["image"].split(",",1)[1]))).size)<=1600
         result=client.post("/api/drawing-materials/books/BK-ENG-test/materials",data={**form,"digest":"invalid"})
         assert result.status_code==400 and not calls
+
+
+def test_saved_pdf_is_relayed_unchanged_only_through_paired_session():
+    pdf = b"%PDF-1.7\nexample test bytes\n%%EOF"
+    requested = []
+
+    def studio(req):
+        key = req.url.path
+        if key.endswith("/pair"):
+            return httpx.Response(201, json={"token": "nst_fixture", "record": {}, "user": {"name": "Автор"}})
+        assert req.headers.get("authorization") == "Bearer nst_fixture"
+        requested.append(key)
+        if key == BASE + "/BK-ENG-test/pdf":
+            return httpx.Response(200, headers={"content-type": "application/pdf"}, content=pdf)
+        if key == BASE + "/other-owner/pdf":
+            return httpx.Response(404, json={"kind": "drawing_material", "error": "Книгу не знайдено."})
+        if key == BASE + "/html/pdf":
+            return httpx.Response(200, headers={"content-type": "text/html"}, content=b"<html>login</html>")
+        return httpx.Response(404, json={"error": "missing"})
+
+    app = create_app(Settings(studio_url="http://studio/api/external/v1"),
+                     store=SessionStore(":memory:"), studio_transport=httpx.MockTransport(studio))
+    with TestClient(app) as client:
+        prefix = "/api/drawing-materials/books/"
+        assert client.get(prefix + "BK-ENG-test/pdf").status_code == 401 and not requested
+        assert client.post("/api/pair", json={"code": "GF-OK"}).status_code == 200
+        result = client.get(prefix + "BK-ENG-test/pdf")
+        assert result.status_code == 200 and result.content == pdf
+        assert result.headers["content-type"] == "application/pdf"
+        assert result.headers["cache-control"] == "private, no-store"
+        assert result.headers["content-disposition"].startswith("inline")
+        assert result.headers["x-content-type-options"] == "nosniff"
+        assert client.get(prefix + "other-owner/pdf").status_code == 404
+        assert client.get(prefix + "html/pdf").status_code == 502

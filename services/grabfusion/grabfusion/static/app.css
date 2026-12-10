@@ -153,3 +153,6 @@ details>summary{cursor:pointer;font:600 .95rem var(--font-display);letter-spacin
 .photo-preview-close { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 1; min-width: 44px; min-height: 44px; padding: 0; background: #202020; color: white; border: 1px solid #797979; border-radius: 50%; }
 
 #actions,#blockers{scroll-margin-top:76px}
+
+/* Native file selections stay hidden even where .btn overrides the UA display rule. */
+#instruction-drawings [hidden]{display:none!important}

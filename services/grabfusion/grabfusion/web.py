@@ -191,6 +191,16 @@ def build_router(deps: Deps) -> APIRouter:
     def drawing_sheets(book_id: str, s: Session = Depends(current)) -> Any:
         return call(s, lambda c: c.raw("GET", drawing_book_path(book_id)))
 
+    @router.get("/drawing-materials/books/{book_id}/pdf")
+    def drawing_pdf(book_id: str, s: Session = Depends(current)) -> Response:
+        pdf = call(s, lambda c: c.drawing_pdf(drawing_book_path(book_id) + "/pdf"))
+        return Response(pdf, media_type="application/pdf", headers={
+            "Content-Disposition": 'inline; filename="FusionLab-DSTU.pdf"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; object-src 'none'",
+        })
+
     @router.post("/drawing-materials/books/{book_id}/materials", status_code=201)
     async def drawing_material(book_id: str, digest: str = Form(...), sheet: int = Form(...),
                                text: str = Form(""), slot: int | None = Form(None), file: UploadFile | None = File(None),

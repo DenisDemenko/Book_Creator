@@ -104,6 +104,7 @@ async function downscale(file, maxSide) {
 /* ---------- навігація ---------- */
 function go(view) {
   if (state.view === 'prototype' && view !== 'prototype') leavePrototype();
+  if (state.view === 'draft' && view !== 'draft') clearInstructionDrawing();
   state.view = view; clearTimeout(pollTimer);
   document.getElementById('btn-back').hidden = view !== 'draft' && view !== 'private-draft' && view !== 'prototype' && view !== 'drawing-material';
   document.getElementById('btn-logout').hidden = !state.user;
@@ -1014,7 +1015,7 @@ function viewDraft() {
   if (d.status !== 'submitted') box.append(h('div', { class: 'row', id: 'save-row' },
     h('button', { class: 'small', id: 'btn-save', text: tr('💾 Зберегти чернетку'), onclick: saveDraft }),
     h('span', { class: 'muted', text: tr('Зміни зберігаються й самі; кнопка — щоб відкласти роботу на потім.') })));
-  if (d.status === 'submitted') { box.append(viewSubmitted(d)); if (photoBook(d) && d.bookIdeas?.length) box.append(viewBookIdeas(d, true)); box.append(textPages(d) ? pagesSection(d, mine, true) : photosSection(d, mine, true)); return box; }
+  if (d.status === 'submitted') { box.append(viewSubmitted(d)); if(d.kind==='instruction')box.append(viewInstructionDrawings(d)); if (photoBook(d) && d.bookIdeas?.length) box.append(viewBookIdeas(d, true)); box.append(textPages(d) ? pagesSection(d, mine, true) : photosSection(d, mine, true)); return box; }
   if (photoBook(d)) box.append(h('div', { class: 'card', id: 'book-workflow' },
     h('strong', { text: tr('Матеріали книги') }),
     h('p', { class: 'muted', text: tr('Додавайте фото сьогодні й повертайтеся до цієї чернетки пізніше. Перевіряйте опис ШІ й дописуйте, яку роль кожне фото має в книзі.') })));
@@ -1032,7 +1033,7 @@ function viewDraft() {
     box.append(pagesSection(d, mine, false));
     return box;
   }
-  if (d.kind === 'instruction') box.append(viewInstructionMeta(d));
+  if (d.kind === 'instruction') box.append(viewInstructionMeta(d), viewInstructionDrawings(d));
   if (photoBook(d)) {
     box.append(viewBookIdeas(d), photosSection(d, mine, false), viewActions(d, mine));
     if (d.structure) box.append(viewStructure(d));
@@ -1547,6 +1548,76 @@ function viewInstructionMeta(d) {
   return h('div', { class: 'card', id: 'instruction-meta' },
     h('div', { class: 'row' }, h('div', { class: 'grow' }, h('label', { text: tr('Що описуємо') }), mode), h('div', { class: 'grow' }, h('label', { text: tr('Код або модель виробу') }), model)),
     h('p', { class: 'muted', text: tr('Кожен крок спирається на свої кадри. Деталі, інструменти, застереження й результат пишіть окремими рядками — Studio розкладе їх по полях кроку.') }));
+}
+
+/* A saved Drawing Studio PDF is a read-only reference, not a new STEP conversion. */
+const INSTRUCTION_PDF_LIMIT = 20 * 1024 * 1024;
+let instructionDrawing = null;
+function clearInstructionDrawing() {
+  if (instructionDrawing?.localUrl) URL.revokeObjectURL(instructionDrawing.localUrl);
+  instructionDrawing = null;
+}
+function viewInstructionDrawings(d) {
+  if (instructionDrawing?.draftId !== d.draftId) {
+    clearInstructionDrawing();
+    instructionDrawing = { draftId:d.draftId,localUrl:'',localName:'',savedId:'',books:null,sequence:0 };
+  }
+  const current=instructionDrawing;
+  const status=h('p',{role:'status',class:'muted'});
+  const select=h('select',{id:'instruction-drawing-book','aria-label':tr('Збережені креслення зі Studio'),hidden:true});
+  const open=h('a',{class:'btn primary',target:'_blank',rel:'noopener noreferrer',hidden:true,text:tr('Відкрити збережений PDF')});
+  const localLink=h('a',{class:'btn primary',target:'_blank',rel:'noopener noreferrer',hidden:!current.localUrl,
+    href:current.localUrl||null,text:tr('Відкрити PDF з пристрою')});
+  const localName=h('p',{class:'muted','aria-live':'polite',text:current.localName,hidden:!current.localName});
+  const local=h('input',{id:'instruction-drawing-file',type:'file',accept:'application/pdf,.pdf',hidden:true});
+  local.addEventListener('change',async()=>{
+    const f=local.files?.[0];local.value='';
+    if(!f)return;
+    const sequence=++current.sequence;
+    try{
+      if(!f.size||f.size>INSTRUCTION_PDF_LIMIT||!(await f.slice(0,8).text()).startsWith('%PDF-'))throw Error(tr('Оберіть дійсний PDF до 20 МіБ.'));
+      if(instructionDrawing!==current||sequence!==current.sequence)return;
+      const next=URL.createObjectURL(f.slice(0,f.size,'application/pdf'));
+      if(current.localUrl)URL.revokeObjectURL(current.localUrl);
+      current.localUrl=next;current.localName=f.name;
+      const liveLink=document.getElementById('instruction-local-drawing-open');
+      const liveName=document.getElementById('instruction-local-drawing-name');
+      if(liveLink){liveLink.href=next;liveLink.hidden=false;}
+      if(liveName){liveName.textContent=f.name;liveName.hidden=false;}
+      status.textContent='';
+    }catch(e){if(instructionDrawing===current&&sequence===current.sequence)status.textContent=e.message;}
+  });
+  localLink.id='instruction-local-drawing-open';localName.id='instruction-local-drawing-name';
+  function selected() {
+    const allowed=current.books?.some(b=>b.id===select.value);
+    current.savedId=allowed?select.value:'';
+    open.hidden=!allowed;
+    if(allowed)open.href='api/drawing-materials/books/'+encodeURIComponent(current.savedId)+'/pdf';
+    else open.removeAttribute('href');
+  }
+  function showBooks() {
+    select.replaceChildren(h('option',{value:'',text:tr('Виберіть книгу')}),
+      ...(current.books||[]).map(b=>h('option',{value:b.id,text:b.title})));
+    select.hidden=!(current.books||[]).length;select.value=current.savedId;selected();
+  }
+  if(current.books)showBooks();
+  select.addEventListener('change',selected);
+  const pickSaved=h('button',{class:'btn',type:'button',text:tr('Зі збережених у Studio'),onclick:async()=>{
+    pickSaved.disabled=true;status.textContent=tr('Завантаження…');
+    try{
+      const r=await api('GET','/drawing-materials/books');
+      if(instructionDrawing!==current)return;
+      current.books=Array.isArray(r.books)?r.books.filter(b=>typeof b.id==='string'&&typeof b.title==='string'):[];
+      if(!select.isConnected){render();return;}
+      showBooks();status.textContent=current.books.length?'':tr('Збережіть у Студії книг книгу з імпортованим комплектом креслень.');
+    }catch(e){if(instructionDrawing===current)status.textContent=e.message;}
+    finally{pickSaved.disabled=false;}
+  }});
+  return h('section',{class:'card',id:'instruction-drawings'},
+    h('h3',{text:tr('Готові креслення ДСТУ (PDF)')}),
+    h('p',{class:'muted',text:tr('Відкрийте наявний комплект для перегляду. STEP не обробляється повторно. Файл із телефона не завантажується в хмару.')}),
+    h('div',{class:'row'},pickSaved,h('button',{class:'btn',type:'button',text:tr('Вибрати PDF з файлів'),onclick:()=>local.click()}),local),
+    select,open,localName,localLink,status);
 }
 
 /* Перенесення кадра в інший крок: PATCH structure (замінює структуру повністю, незмінені поля лишаються «від ШІ») */
