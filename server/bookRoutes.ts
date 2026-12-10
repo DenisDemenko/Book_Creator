@@ -19,6 +19,7 @@
 
 import type { Express, Request, Response } from 'express';
 import { requireAdmin, requireAuth } from './auth';
+import { registerDrawingMaterialBookRoutes } from './drawingMaterialRoutes';
 import { PdfEngineError } from './pdf/engines/types';
 import {
   cleanCategorySlug,
@@ -98,6 +99,7 @@ function fail(res: Response, err: unknown, fallback: string): void {
 export function registerBookRoutes(app: Express, deps: BookRoutesDeps): void {
   // Синхронізація версій книги з іншим сервером (локальна Студія ↔ прод). Без BOOK_SYNC_* вимкнена.
   registerBookSyncRoutes(app);
+  registerDrawingMaterialBookRoutes(app);
   registerSteamPassportBookRoutes(app);
 
   /** Перелік своїх книг — без вмісту: у списку він не потрібен, а важить багато. */
@@ -377,3 +379,4 @@ export function registerBookRoutes(app: Express, deps: BookRoutesDeps): void {
     }
   });
 }
+

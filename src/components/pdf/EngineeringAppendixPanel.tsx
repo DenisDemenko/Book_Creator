@@ -1,14 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { detectBookDrawingSlots, type SheetSlots } from '../../utils/drawingSlots';
+import { DrawingMaterialsPanel } from './DrawingMaterialsPanel';
+import { drawingDigest, drawingMaterialsApi, type SheetMaterial } from '../../utils/drawingMaterials';
 import { inspectEngineeringAppendix, mergeEngineeringAppendices, MAX_APPENDICES, MAX_APPENDIX_BYTES, MAX_APPENDIX_TOTAL, type DrawingAppendix, type AppendixInfo, type AppendixRange } from '../../utils/engineeringAppendices';
 
 type Entry = DrawingAppendix & AppendixInfo & { id: number };
-type Props = { basePdf: Blob | null; basePages: number | null; ready: boolean; initialAppendix?: DrawingAppendix };
+type Props = { basePdf: Blob | null; basePages: number | null; ready: boolean; initialAppendix?: DrawingAppendix; bookId?:string };
 const button='rounded-lg border border-slate-600 px-3 py-2 font-medium disabled:opacity-40';
 
 /** Local-only PDF assembly. The explanatory text/specification remains in the
  * book editor; exact engineering pages are appended to its authoritative PDF. */
-export function EngineeringAppendixPanel({basePdf,basePages,ready,initialAppendix}:Props) {
+export function EngineeringAppendixPanel({basePdf,basePages,ready,initialAppendix,bookId}:Props) {
   const [entries,setEntries]=useState<Entry[]>([]),[busy,setBusy]=useState(false);
+  const [sheetMaterials,setSheetMaterials]=useState<SheetMaterial[]>([]),[materialsReady,setMaterialsReady]=useState(false);
+  const [withBlocks,setWithBlocks]=useState(false),[slotPlan,setSlotPlan]=useState<SheetSlots[]>([]);
   const [error,setError]=useState(''),[ranges,setRanges]=useState<AppendixRange[]>([]),[status,setStatus]=useState('');
   const sequence=useRef(0),operation=useRef(false),source=useRef({basePdf,ready}),mounted=useRef(true);
   useEffect(()=>{source.current={basePdf,ready};setRanges([]);setStatus('');},[basePdf,ready]);
@@ -40,7 +45,21 @@ export function EngineeringAppendixPanel({basePdf,basePages,ready,initialAppendi
     if(!basePdf||!ready||!entries.length||operation.current)return;
     operation.current=true;setBusy(true);setError('');setStatus('');
     try{
-      const result=await mergeEngineeringAppendices(new Uint8Array(await basePdf.arrayBuffer()),entries);
+      let rows=sheetMaterials;
+      if(initialAppendix&&bookId&&(materialsReady||rows.length)){
+        const digest=await drawingDigest(initialAppendix.bytes);
+        rows=(await drawingMaterialsApi<{materials:SheetMaterial[]}>(bookId,'/materials?digest='+digest)).materials;
+      }
+      let font:Uint8Array|undefined;
+      if(rows.length){
+        const f=await fetch('/wardrobe-studio/fonts/DejaVuSans-document.ttf',{credentials:'same-origin'});
+        if(!f.ok)throw Error('Український шрифт матеріалів недоступний.');
+        font=new Uint8Array(await f.arrayBuffer());
+      }
+      let plan:SheetSlots[]|undefined;
+      if(withBlocks&&initialAppendix&&slotPlan.length)plan=await detectBookDrawingSlots(initialAppendix.bytes,undefined,slotPlan);
+      const inputs=entries.map(e=>e.bytes===initialAppendix?.bytes?{...e,materials:rows,photoSlots:plan}:e);
+      const result=await mergeEngineeringAppendices(new Uint8Array(await basePdf.arrayBuffer()),inputs,font);
       if(!mounted.current)return;
       if(source.current.basePdf!==basePdf||!source.current.ready)throw Error('PDF книги змінився під час експорту. Оновіть і повторіть.');
       const url=URL.createObjectURL(new Blob([new Uint8Array(result.bytes)],{type:'application/pdf'}));
@@ -64,9 +83,10 @@ export function EngineeringAppendixPanel({basePdf,basePages,ready,initialAppendi
         <div className="min-w-0 flex-1"><p className="break-all text-sm">{i+1}. {entry.name}</p><p className="text-xs text-slate-400">{entry.pages} арк. · {[...new Set(entry.formats)].join(', ')}{ready&&basePages!=null?' · фізичні сторінки '+first+'–'+last:''}</p></div>
         <button type="button" className={button} disabled={busy||i===0} aria-label={'Підняти додаток '+(i+1)} onClick={()=>move(i,-1)}>↑</button>
         <button type="button" className={button} disabled={busy||i===entries.length-1} aria-label={'Опустити додаток '+(i+1)} onClick={()=>move(i,1)}>↓</button>
-        <button type="button" className={button} disabled={busy} onClick={()=>{setEntries(v=>v.filter(e=>e.id!==entry.id));setRanges([]);setStatus('');}}>Видалити</button>
+        <button type="button" className={button} disabled={busy} onClick={()=>{setEntries(v=>v.filter(e=>e.id!==entry.id));if(entry.bytes===initialAppendix?.bytes){setSheetMaterials([]);setMaterialsReady(false);setSlotPlan([]);setWithBlocks(false);}setRanges([]);setStatus('');}}>Видалити</button>
       </div>;
     })}
+    {bookId&&initialAppendix&&entries.some(e=>e.bytes===initialAppendix.bytes)&&<DrawingMaterialsPanel bookId={bookId} bytes={initialAppendix.bytes} locked={busy} onMaterials={setSheetMaterials} onReady={setMaterialsReady} withBlocks={withBlocks} onBlocks={setWithBlocks} onSlotPlan={setSlotPlan}/>}
     {!ready&&<p className="text-xs text-amber-300">Створіть або оновіть точний PDF у режимі Digital. Змішаний формат аркушів не підходить для єдиного формату KDP.</p>}
     <button type="button" className="rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-950 disabled:opacity-40" disabled={busy||!ready||!basePdf||!entries.length} onClick={()=>void exportPdf()}>{busy?'Обробка…':'Завантажити книгу з кресленнями (PDF)'}</button>
     {error&&<p role="alert" className="text-sm text-rose-300">{error}</p>}
@@ -75,3 +95,4 @@ export function EngineeringAppendixPanel({basePdf,basePages,ready,initialAppendi
     <p className="text-xs text-slate-400">Нумерація аркушів креслення не переписується. Друкуйте інженерні сторінки в масштабі 100%, без «вписати в сторінку». Чернетки Drawing Studio не є дозволом на виробництво.</p>
   </section>;
 }
+

@@ -158,7 +158,12 @@ console.log('✓ saved table quotes: independent axes, zero and legacy fallback,
 
 // ---- шаблони дизайну: ті самі теми, що й у книг Студії
 const templates = listDrawingsTemplates();
-assert.equal(templates.length, 18, 'усі дизайн-теми книг, включно з опублікованою Skyfy');
+assert.deepEqual(templates.map(t => t.id).sort(), [
+  'academic-research', 'business-premium', 'children', 'classic', 'dark-fantasy',
+  'dstu-technical', 'eu-technical', 'experimental-art', 'fantasy', 'graphic-story',
+  'modern-fiction', 'noir-detective', 'non-fiction', 'poetry-literary', 'romance',
+  'sci-fi', 'skyfy', 'studio-classic', 'studio-editorial', 'thriller',
+].sort(), 'каталог креслень зберігає всі ідентифікатори тем книг, включно з ДСТУ та ЄС');
 assert.equal(resolveDrawingsTemplate('skyfy'), 'skyfy', 'каталог зберігає тему для креслень');
 assert.ok(templates.every((t) => t.id && t.label && t.description), 'кожен шаблон має назву й опис');
 assert.equal(templates.filter((t) => t.default).length, 1);
@@ -168,7 +173,7 @@ assert.equal(resolveDrawingsTemplate('nonsense'), DEFAULT_DRAWINGS_TEMPLATE, 'н
 assert.equal(resolveDrawingsTemplate(undefined), DEFAULT_DRAWINGS_TEMPLATE);
 assert.equal(resolveDrawingsTemplate(['sci-fi']), DEFAULT_DRAWINGS_TEMPLATE, 'масив із запиту не пропускається');
 const styled = (template?: string) => buildDrawingsScript(o, undefined, { template });
-for (const id of ['academic-research', 'modern-fiction', 'sci-fi', 'children']) {
+for (const id of ['academic-research', 'modern-fiction', 'sci-fi', 'children', 'dstu-technical', 'eu-technical']) {
   const { steps: ss, template } = styled(id);
   assert.equal(template, id);
   const created = ss.filter((x) => x.command === 'style.paragraph.create');

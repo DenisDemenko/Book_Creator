@@ -178,6 +178,37 @@ def build_router(deps: Deps) -> APIRouter:
             raise StudioError("bad_input", "Некоректний номер сервера чи елемента.", 400)
         return call(s, lambda c: c.raw("GET", f"/photo-drafts/private-inbox/{store_id}/{item_id}"))
 
+    @router.get("/drawing-materials/books")
+    def drawing_books(s: Session = Depends(current)) -> Any:
+        return call(s, lambda c: c.raw("GET", "/photo-drafts/drawing-materials/books"))
+
+    def drawing_book_path(book_id: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", book_id):
+            raise StudioError("bad_input", "Некоректний номер книги.")
+        return f"/photo-drafts/drawing-materials/books/{book_id}"
+
+    @router.get("/drawing-materials/books/{book_id}")
+    def drawing_sheets(book_id: str, s: Session = Depends(current)) -> Any:
+        return call(s, lambda c: c.raw("GET", drawing_book_path(book_id)))
+
+    @router.post("/drawing-materials/books/{book_id}/materials", status_code=201)
+    async def drawing_material(book_id: str, digest: str = Form(...), sheet: int = Form(...),
+                               text: str = Form(""), slot: int | None = Form(None), file: UploadFile | None = File(None),
+                               s: Session = Depends(current)) -> Any:
+        path = drawing_book_path(book_id) + "/materials"
+        if not re.fullmatch(r"[a-f0-9]{64}", digest) or not 1 <= sheet <= 30 or (slot is not None and not 1 <= slot <= 2) or len(text) > (260 if slot is not None else 1200):
+            raise StudioError("bad_input", "Перевірте номер аркуша або довжину тексту.")
+        payload: dict[str, object] = {"digest": digest, "sheet": sheet, "text": text}
+        if slot is not None:
+            payload["slot"] = slot
+        if file is not None:
+            raw = await file.read(MAX_UPLOAD_BYTES + 1)
+            if len(raw) > MAX_UPLOAD_BYTES:
+                raise StudioError("image_too_large", "Файл завеликий.")
+            jpeg = await run_in_threadpool(prepare_photo, raw, max_side=1600, max_bytes=1536*1024)
+            payload["image"] = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
+        return await run_in_threadpool(call, s, lambda c: c.raw("POST", path, json=payload))
+
     @router.get("/drafts")
     def list_drafts(s: Session = Depends(current)) -> Any:
         return call(s, lambda c: c.raw("GET", "/photo-drafts"))
@@ -380,3 +411,4 @@ async def _json_body(request: Request, *, optional: bool = False) -> dict[str, A
     if not isinstance(body, dict):
         raise StudioError("bad_input", "Тіло запиту має бути JSON-обʼєктом.")
     return body
+

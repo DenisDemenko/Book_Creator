@@ -28,6 +28,7 @@
 import { randomUUID } from 'node:crypto';
 import { registerCharacterPrototypeRoutes } from './characterPrototypeRoutes';
 import type { Express, Request, Response } from 'express';
+import { registerDrawingMaterialPhoneRoutes } from '../drawingMaterialRoutes';
 import { requirePermission } from '../auth';
 import { getBook } from '../bookStore';
 import { listStoresForUser } from '../privateStore/store';
@@ -530,6 +531,7 @@ function sendChangeError(res: Response, err: unknown, where: string): void {
 export function registerPhotoDraftRoutes(app: Express, deps: PhotoDraftDeps): void {
   registerCharacterPrototypeRoutes(app, deps);
   const now = deps.now || (() => new Date());
+  registerDrawingMaterialPhoneRoutes(app,now);
   clockNow = now;
   const schedule =
     deps.schedule ||
@@ -1827,3 +1829,4 @@ export function registerPhotoDraftRoutes(app: Express, deps: PhotoDraftDeps): vo
     }
   });
 }
+
