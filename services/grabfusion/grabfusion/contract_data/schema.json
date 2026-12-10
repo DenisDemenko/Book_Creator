@@ -38,7 +38,8 @@
     "InstructionMode": {
       "enum": [
         "assembly",
-        "operation"
+        "operation",
+        "manufacturing"
       ]
     },
     "CourseSource": {

@@ -28,7 +28,7 @@ export const INSTRUCTION_SHORT_MAX = 200;
 export const INSTRUCTION_LIST_MAX = 100;
 export const INSTRUCTION_STEPS_MAX = 200;
 
-const DOC_TYPES: readonly InstructionDocType[] = ['assembly', 'usage', 'safety', 'sequence'];
+const DOC_TYPES: readonly InstructionDocType[] = ['assembly', 'usage', 'manufacturing', 'safety', 'sequence'];
 
 // ---------------------------------------------------------------------------
 // Комплектація зі специфікації

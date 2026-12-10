@@ -150,6 +150,8 @@ t('приватний курс: чернетка, власник «local», по
 t('приватний курс: назва, анотація, аудиторія, результати й текст уроків перенесено', pc.title === 'Основи різьблення по дереву' && pc.audience.length === 2 && pc.outcomes.length === 3 && /Липа і вільха/.test(pc.modules[0].lessons[0].description ?? '') && pc.modules[0].lessons[1].topics.length === 2);
 t('приватний курс без ціни й без ознак публікації', pc.priceMinor === undefined && pc.status !== 'published' && !('origin' in pc));
 const pi = buildPrivateInstruction(ins, { storeId: 'pstore_test', docId: 'ins_abc12345', now: NOW, mode: 'assembly' });
+const manufacturing = buildPrivateInstruction(ins, { storeId: 'pstore_test', docId: 'ins_manufacturing', now: NOW, mode: 'manufacturing' });
+t('приватна інструкція зберігає режим виробництва', manufacturing.docType === 'manufacturing' && manufacturing.privateStore?.docId === 'ins_manufacturing');
 t('приватна інструкція: тип «складання», позначка сервера, кроки й комплектація перенесено', pi.docType === 'assembly' && pi.privateStore?.docId === 'ins_abc12345' && pi.steps.length === 4 && pi.materials.length === 3 && pi.tools.length === 2 && pi.modelCode === 'NRD-4');
 t('приватна інструкція: застереження кроку й фінальна перевірка на місці', pi.steps[1].warning.startsWith('Увага') && pi.finalChecks.length >= 1 && pi.steps.every((st) => !!st.id));
 const emptyIns = buildPrivateInstruction({ ...ins, materials: [], tools: [], warnings: [], finalChecks: [], steps: [] }, { storeId: 'pstore_test', docId: 'ins_empty001', now: NOW, mode: 'operation' });

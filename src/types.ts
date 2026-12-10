@@ -589,7 +589,7 @@ export interface CourseV2 {
 // перейменовує розділи, а вже введені дані лишаються на місці.
 // ---------------------------------------------------------------------------
 
-export type InstructionDocType = 'assembly' | 'usage' | 'safety' | 'sequence';
+export type InstructionDocType = 'assembly' | 'usage' | 'manufacturing' | 'safety' | 'sequence';
 
 /** Рядок «Комплектації» / «Що знадобиться» / «Небезпечних факторів» тощо. */
 export interface InstructionMaterialRow {

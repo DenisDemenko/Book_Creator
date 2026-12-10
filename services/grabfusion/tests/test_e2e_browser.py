@@ -282,12 +282,13 @@ def test_stage5_instruction_mode(stack3, browser_page, tmp_path):
     page.wait_for_selector("#btn-new")
     page.click("#btn-new")
     page.click("#choose-instruction")
-    page.select_option("#f-mode", "operation")
+    assert page.locator("#f-mode option").evaluate_all("options => options.map(o => o.value)") == ["assembly", "operation", "manufacturing"]
+    page.select_option("#f-mode", "manufacturing")
     page.fill("#f-model", "TB-100")
     page.fill("#f-title", "Полиця Нордик")
     page.click("button[type=submit]")
     page.wait_for_selector("#instruction-meta")
-    assert page.input_value("#i-mode") == "operation" and page.input_value("#i-model") == "TB-100"
+    assert page.input_value("#i-mode") == "manufacturing" and page.input_value("#i-model") == "TB-100"
 
     # зміна режиму й коду зберігається на сервері (перечитуємо після перезавантаження)
     page.select_option("#i-mode", "assembly")

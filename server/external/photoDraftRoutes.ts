@@ -383,7 +383,7 @@ function levelField(value: unknown): PhotoDraftLevel | null | undefined {
 function instructionModeField(value: unknown, kind: PhotoDraftKind): PhotoDraftInstructionMode | undefined {
   if (value === undefined || value === null) return undefined;
   if (kind !== 'instruction') {
-    throw new DraftChangeError(400, 'bad_input', 'Режим (складання чи користування) є лише в чернеток-інструкцій.');
+    throw new DraftChangeError(400, 'bad_input', 'Тип інструкції можна вибрати лише для чернетки інструкції.');
   }
   if (!(PHOTO_DRAFT_INSTRUCTION_MODES as readonly unknown[]).includes(value)) {
     throw new DraftChangeError(400, 'bad_input', `Режим інструкції має бути одним із: ${PHOTO_DRAFT_INSTRUCTION_MODES.join(', ')}.`);

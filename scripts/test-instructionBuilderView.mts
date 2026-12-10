@@ -28,7 +28,7 @@ console.log('\nПерший вхід (без чернетки в localStorage):'
   t('рендериться без винятку', html.length > 0);
   t('за замовчуванням тип «Зі складання»', html.includes('ІНСТРУКЦІЯ ЗІ СКЛАДАННЯ'));
   t('діалог вибору типу відкритий одразу', html.includes('Оберіть тип документа'));
-  t('усі чотири картки типу показані в діалозі', INSTRUCTION_TYPES.every((x) => html.includes(x.cardTitle)));
+  t('усі п’ять карток типу показані в діалозі', INSTRUCTION_TYPES.every((x) => html.includes(x.cardTitle)));
   t('бічна навігація показує всі 9 розділів типу «Зі складання»',
     ['Опис виробу', 'Комплектація', 'Інструменти', 'Безпека', 'Кроки складання', 'Фінальна перевірка', 'Типові помилки', 'Гарантія', 'База знань']
       .every((label) => html.includes(label)));
@@ -39,15 +39,14 @@ console.log('\nПерший вхід (без чернетки в localStorage):'
     INSTRUCTION_TYPES.every((x) => html.includes(x.cardSubtitle)));
 }
 
-// Компонент сам тримає активний тип у useState (не пропс), тож
-// renderToStaticMarkup не може відрендерити його одразу в кожному з 4
-// станів — перший рендер завжди стартує з «Зі складання» (перевірено вище).
-// Те, що індексація `type.sections[key]` не впаде для ІНШИХ трьох типів,
-// вичерпно покрито в test-instructionTypes.mts (кожен ключ кожного типу
-// звірено окремо). Тут лишається перевірити те, чого той файл не бачить:
-// що компонент справді знає іконку для кожного з 4 ідентифікаторів типу —
-// пропущений запис у TYPE_ICONS обвалив би рендер лише ПІСЛЯ перемикання
-// на цей тип, у браузері, а не одразу.
+console.log('\nСпеціалізований шаблон для виробництва:');
+{
+  const doc = createEmptyInstruction('manufacturing');
+  const html = renderToStaticMarkup(React.createElement(InstructionBuilderView, { initialInstruction: doc }));
+  t('виробництво має свій підпис, технологічні операції та контроль',
+    ['ІНСТРУКЦІЯ З ВИРОБНИЦТВА', 'Технологічні операції', 'Контроль якості'].every(label => html.includes(label)));
+}
+
 console.log('\nБез onChangeTrack кнопка «До вибору напряму» не рендериться:');
 {
   const html = renderToStaticMarkup(React.createElement(InstructionBuilderView, {}));

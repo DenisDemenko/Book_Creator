@@ -19,7 +19,7 @@ import { inboxAck, inboxFetch, inboxList } from './studioLink.mjs';
 const ID_RE = /^[A-Za-z0-9_-]{6,60}$/;
 const KINDS = new Set(['course', 'instruction', 'manuscript']);
 const COURSE_SOURCES = new Set(['photos', 'document']);
-const INSTRUCTION_MODES = new Set(['assembly', 'operation']);
+const INSTRUCTION_MODES = new Set(['assembly', 'operation', 'manufacturing']);
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_PAGES_PER_DRAFT = 300;
 const MAX_TEXT_CHARS = 200_000;

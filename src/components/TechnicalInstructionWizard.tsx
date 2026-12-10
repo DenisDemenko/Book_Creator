@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {ArrowLeft,Loader2,Wrench} from 'lucide-react';
 import type {WizardSource} from '../../shared/wizardScenarios';
-import type {TechnicalSettings,TechnicalProposal} from '../../shared/technicalInstruction';
+import {technicalInstructionDocType,type TechnicalSettings,type TechnicalProposal} from '../../shared/technicalInstruction';
 import {WizardSourcesPanel} from './WizardSourcesPanel';
 import {InstructionBuilderView,type InstructionBookCreationPayload} from './InstructionBuilderView';
 import {useWizardDraft} from '../utils/useWizardDraft';
@@ -68,7 +68,7 @@ export const TechnicalInstructionWizard:React.FC<{
    </div>
    <label className="mt-3 block text-sm text-slate-300">Що створюємо?
     <select name="technical-mode" value={data.mode} onChange={e=>edit({mode:e.target.value as TechnicalSettings['mode']})} className="ml-3 rounded border border-slate-700 bg-slate-950 p-2">
-     <option value="assembly">Покрокове складання продукту</option><option value="operation">Покрокове використання продукту</option>
+     <option value="assembly">Покрокове складання продукту</option><option value="operation">Покрокове використання продукту</option><option value="manufacturing">Виробництво за кресленням</option>
     </select>
    </label>
    <label className="mt-3 block text-sm text-slate-300">Завдання та умови<textarea value={data.goal} maxLength={10000} rows={3} onChange={e=>edit({goal:e.target.value})} placeholder="Для кого інструкція, який початковий стан і очікуваний результат?" className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2"/></label>
@@ -78,7 +78,7 @@ export const TechnicalInstructionWizard:React.FC<{
    <div className="mt-4 flex flex-wrap gap-4">
     <button type="button" disabled={!data.title.trim()||!sources.some(s=>s.approved&&s.text.trim())||!!view.conflict} onClick={()=>void generate()} className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-bold text-slate-950 disabled:opacity-40">Запропонувати кроки за джерелами</button>
     <button type="button" className="text-sm text-slate-300 underline" onClick={()=>{
-     const doc={...createEmptyInstruction(data.mode==='operation'?'usage':'assembly'),title:data.title,modelCode:data.modelCode,description:data.goal,sourceBased:true};
+     const doc={...createEmptyInstruction(technicalInstructionDocType(data.mode)),title:data.title,modelCode:data.modelCode,description:data.goal,sourceBased:true};
      saveInstructionDraft(doc);setAccepted(doc);
     }}>Відкрити редактор без ШІ</button>
    </div>

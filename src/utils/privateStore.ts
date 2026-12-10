@@ -8,6 +8,8 @@
  * Модуль без залежностей від решти застосунку: його викликають сховище книг, дашборд і курси.
  */
 
+import type { TechnicalMode } from '../../shared/technicalInstruction';
+
 export type PrivateKind = 'book' | 'course' | 'instruction' | 'scan';
 
 export interface PrivateStoreInfo {
@@ -236,7 +238,7 @@ export interface ScanDraft {
   courseSource?: 'photos' | 'document' | null;
   /** Книга з фото (GrabFusion «Створити книгу», приватний шлях): kind 'manuscript', а кадр — фото з нотаткою, не сторінка. */
   photoBook?: boolean;
-  instructionMode?: 'assembly' | 'operation' | null;
+  instructionMode?: TechnicalMode | null;
   modelCode?: string;
   title?: string;
   craft?: string;

@@ -50,7 +50,7 @@ console.log('\ncreateEmptyInstruction:');
   t('гарантія порожня', d.warranty.period === '' && d.warranty.responsible === '' && d.warranty.notes === '');
   t('база знань порожня (не обов\'язковий розділ)', d.knowledgeBase.length === 0);
   t('updatedAt — валідна ISO-дата', !Number.isNaN(Date.parse(d.updatedAt)));
-  t('чотири типи дають різні документи', new Set((['assembly', 'usage', 'safety', 'sequence'] as const).map((x) => createEmptyInstruction(x).docType)).size === 4);
+  t('п’ять типів дають різні документи', new Set((['assembly', 'usage', 'manufacturing', 'safety', 'sequence'] as const).map((x) => createEmptyInstruction(x).docType)).size === 5);
 }
 
 console.log('\ninstructionCompleteness — порожній і повний документ:');

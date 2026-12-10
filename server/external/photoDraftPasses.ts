@@ -90,7 +90,7 @@ const KIND_WORDS: Record<PhotoDraftKind, { whole: string; module: string; lesson
     style: 'Тон — теплий і конкретний, як майстер пояснює учневі за верстаком. Звертайся на «ви».',
   },
   instruction: {
-    whole: 'інструкція зі складання або користування виробом',
+    whole: 'інструкція зі складання, користування або виготовлення виробу',
     module: 'етап інструкції',
     lesson: 'крок інструкції',
     style: 'Тон — короткий і точний: одне речення — одна дія; наприкінці кроку — що має вийти. Попередження про безпеку виділяй окремим рядком «Увага:».',
@@ -185,7 +185,10 @@ const SAFETY_RULES = [
 const MODE_UK: Record<PhotoDraftInstructionMode, string> = {
   assembly: 'складання виробу з деталей',
   operation: 'користування готовим виробом',
+  manufacturing: 'виготовлення виробу за технічною документацією',
 };
+
+const MANUFACTURING_RULE = 'Для виготовлення не домислюй матеріали, номінали, допуски, режими обробки або налаштування обладнання. Якщо таких відомостей бракує, познач потребу уточнення.';
 
 /** Правила для курсу зі скану документа: основа — розпізнаний текст, а не опис того, що видно на фото. */
 const DOCUMENT_RULES = [
@@ -212,6 +215,7 @@ export function structureSystemInstruction(kind: PhotoDraftKind, mode?: PhotoDra
   const w = KIND_WORDS[kind];
   return [
     ...(kind === 'instruction' && mode ? [`Інструкція описує ${MODE_UK[mode]}.`] : []),
+    ...(kind === 'instruction' && mode === 'manufacturing' ? [MANUFACTURING_RULE] : []),
     ...(kind === 'instruction' ? [`Усього не більше ${INSTRUCTION_MAX_STEPS} кроків; один крок — одна дія й один-два кадри.`] : []),
     fromPhotos
       ? 'Ти — редактор книги. Згрупуй матеріали автора за сюжетними або тематичними главами та сценами. Кожен кадр належить одній сцені. Нотатки автора пояснюють задум. Порядок зйомки є довідковим і може відрізнятися від хронології книги.'
@@ -401,6 +405,7 @@ export function generateSystemInstruction(kind: PhotoDraftKind, mode?: PhotoDraf
     ...(kind === 'instruction'
       ? [
           `Інструкція описує ${MODE_UK[mode ?? 'assembly']}.`,
+          ...(mode === 'manufacturing' ? [MANUFACTURING_RULE] : []),
           'Текст кроку: 1–3 речення про те, що робимо; далі, на окремих рядках і ЛИШЕ якщо це відомо з кадрів чи слів майстра: ' +
             STEP_LABELS.map((l) => `«**${l}:** …»`).join(', ') +
             '. Невідоме — рядок не пиши, не вигадуй.',

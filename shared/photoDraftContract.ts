@@ -133,9 +133,9 @@ export type PhotoDraftLevel = (typeof PHOTO_DRAFT_LEVELS)[number];
 
 /**
  * Режим технічної інструкції (лише для `kind: instruction`, з 1.2.0):
- * `assembly` — складання виробу, `operation` — користування ним.
+ * `assembly` — складання, `operation` — користування, `manufacturing` — виробництво.
  */
-export const PHOTO_DRAFT_INSTRUCTION_MODES = ['assembly', 'operation'] as const;
+export const PHOTO_DRAFT_INSTRUCTION_MODES = ['assembly', 'operation', 'manufacturing'] as const;
 export type PhotoDraftInstructionMode = (typeof PHOTO_DRAFT_INSTRUCTION_MODES)[number];
 
 /**
@@ -382,7 +382,7 @@ export interface PhotoDraft {
    * Назва нової книги для `book` (із фото й нотаток) або `manuscript` (зі сканів), якщо немає `bookId`.
    */
   newBookTitle?: string | null;
-  /** Лише для `kind: instruction` (з 1.2.0): складання чи користування; для інших видів `null`. Новим інструкціям — `assembly`. */
+  /** Лише для `kind: instruction` (з 1.2.0): складання, користування чи виробництво; для інших видів `null`. Новим інструкціям — `assembly`. */
   instructionMode?: PhotoDraftInstructionMode | null;
   /** Код або модель виробу для інструкції (з 1.2.0). */
   modelCode?: string | null;

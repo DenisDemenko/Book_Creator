@@ -267,8 +267,8 @@ class Sim:
         """instructionMode / modelCode — лише для kind: instruction (контракт: інакше 400 bad_input)."""
         if kind != "instruction" and (body.get("instructionMode") is not None or body.get("modelCode") is not None):
             return _err(400, "bad_input", "Режим і код виробу — лише для інструкції.")
-        if body.get("instructionMode") is not None and body["instructionMode"] not in {"assembly", "operation"}:
-            return _err(400, "bad_input", "instructionMode: assembly або operation.")
+        if body.get("instructionMode") is not None and body["instructionMode"] not in {"assembly", "operation", "manufacturing"}:
+            return _err(400, "bad_input", "instructionMode: assembly, operation або manufacturing.")
         return None
 
     def _replace_structure(self, d: dict[str, Any], new: Any) -> Result | None:

@@ -3,8 +3,9 @@
  * курс (`CourseV2`), інструкція (`Instruction`), книга (`Book`). Кожен має `privateStore` і лягає лише на локальний сервер автора.
  * Функції чисті: час і ідентифікатори приходять ззовні, браузерних залежностей немає.
  */
-import type { Book, CourseV2, Instruction, InstructionDocType, Section } from '../types';
+import type { Book, CourseV2, Instruction, Section } from '../types';
 import type { LocalBook, LocalCourse, LocalInstruction } from '../../shared/localScanStructure';
+import { technicalInstructionDocType, type TechnicalMode } from '../../shared/technicalInstruction';
 import { createEmptyInstruction, createEmptyStep, instructionUid } from './instructionDraft';
 import { buildBookFromInstructionPayload } from './instructionBook';
 import { calculateWordCount } from './helpers';
@@ -46,9 +47,9 @@ export function buildPrivateCourse(course: LocalCourse, opts: { storeId: string;
   };
 }
 
-/** Приватна інструкція: тип «складання» чи «користування» з форми, рядки правил — у поля документа. */
-export function buildPrivateInstruction(ins: LocalInstruction, opts: { storeId: string; docId: string; now: Date; mode?: 'assembly' | 'operation' | null }): Instruction {
-  const docType: InstructionDocType = opts.mode === 'operation' ? 'usage' : 'assembly';
+/** Приватна інструкція: тип інструкції з форми, рядки правил — у поля документа. */
+export function buildPrivateInstruction(ins: LocalInstruction, opts: { storeId: string; docId: string; now: Date; mode?: TechnicalMode | null }): Instruction {
+  const docType = technicalInstructionDocType(opts.mode);
   const base = createEmptyInstruction(docType);
   return {
     ...base,

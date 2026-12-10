@@ -561,7 +561,7 @@ function viewChoose() {
   return h('div', { id: 'choose' },
     h('h2', { text: tr('Що створюємо?') }),
     h('p', { class: 'muted', text: tr('Оберіть, що вийде зі знімків. Далі все так само: знімаєте або скануєте, ШІ розпізнає, ви перевіряєте, і результат лягає в потрібний розділ Studio.') }),
-    choiceCard('choose-instruction', '🔧', tr('Інструкція'), tr('Кроки складання чи користування виробом за кадрами й технічною документацією. Результат — експрес-чернетка в майстрі інструкцій Studio.'), () => startNew({ kind: 'instruction' })),
+    choiceCard('choose-instruction', '🔧', tr('Інструкція'), tr('Кроки складання, користування чи виробництва за кадрами й технічною документацією. Результат — експрес-чернетка в майстрі інструкцій Studio.'), () => startNew({ kind: 'instruction' })),
     choiceCard('choose-course', '🎓', tr('Курс (тренінг)'), tr('Навчальний курс за фото майстер-класу або за сканом документа з друкованим чи рукописним текстом. Результат — чернетка в розділі «Курси» Studio: назва, опис, результати, модулі й уроки.'), () => go('choose-course')),
     choiceCard('choose-character-prototype', '👤', tr('Герой з фото'), tr('Створіть героя для наявної книги за фото прототипу.'), () => openPrototype()),
     choiceCard('choose-book', '📖', tr('Створити книгу'), tr('Збирайте фото й замітки у своєму темпі. Коли будете готові, складіть план і напишіть чернетку книги.'), () => startNew({ kind: 'book' })),
@@ -588,7 +588,7 @@ function viewCreate() {
     title: h('input', { id: 'f-title', required: creatingBook, maxlength: 160, placeholder: creatingBook ? tr('Робоча назва книги') : kind === 'course' && preset.courseSource === 'document' ? tr('Назва курсу (можна залишити порожньою — ШІ запропонує)') : tr('Наприклад: Ложка з вишні за один вечір') }),
     craft: h('input', { id: 'f-craft', maxlength: 200, placeholder: creatingBook ? tr('Про що буде книга? (необов’язково)') : kind === 'course' && preset.courseSource === 'document' ? tr('Тема (необовʼязково)') : tr('Ремесло (необовʼязково)') }),
     audience: h('input', { id: 'f-audience', maxlength: 200, placeholder: tr('Для кого (необовʼязково)') }),
-    mode: h('select', { id: 'f-mode' }, h('option', { value: 'assembly', text: tr('Складання') }), h('option', { value: 'operation', text: tr('Користування') })),
+    mode: h('select', { id: 'f-mode' }, h('option', { value: 'assembly', text: tr('Складання') }), h('option', { value: 'operation', text: tr('Користування') }), h('option', { value: 'manufacturing', text: tr('Виробництво') })),
     model: h('input', { id: 'f-model', maxlength: 200, placeholder: tr('Код або модель виробу') }),
   };
   const extra = h('div', { hidden: kind !== 'instruction' }, h('label', { text: tr('Режим інструкції') }), f.mode, h('label', { text: tr('Код або модель виробу') }), f.model);
@@ -1534,7 +1534,7 @@ const hasLine = (text, key) => {
 
 /* Інструкція: режим і код виробу (PATCH instructionMode / modelCode) */
 function viewInstructionMeta(d) {
-  const mode = h('select', { id: 'i-mode' }, h('option', { value: 'assembly', text: tr('Складання') }), h('option', { value: 'operation', text: tr('Користування') }));
+  const mode = h('select', { id: 'i-mode' }, h('option', { value: 'assembly', text: tr('Складання') }), h('option', { value: 'operation', text: tr('Користування') }), h('option', { value: 'manufacturing', text: tr('Виробництво') }));
   mode.value = d.instructionMode || 'assembly';
   const model = h('input', { id: 'i-model', maxlength: 200, placeholder: tr('Код або модель виробу'), value: d.modelCode || '' });
   const save = (fields) => serial(async () => {
