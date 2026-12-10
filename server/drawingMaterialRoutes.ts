@@ -6,13 +6,15 @@ import {requireAuth} from './auth';
 import {getBook,listEngineeringBooks,withBookSnapshot,type StoredBook} from './bookStore';
 import {drawingMaterialRoot} from './drawingMaterialPath';
 import {decodeScanImage,requireExternalToken} from './external/externalApiRoutes';
+import {checkSlots,declaredDrawingSlots,type SheetSlots} from '../src/utils/drawingSlots';
+import {getAsset,listAssets,readAsset} from './media/mediaLibraryStore';
 import {inspectEngineeringAppendix} from '../src/utils/engineeringAppendices';
 
 const REV=/^[a-f0-9]{64}$/;
 const ID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const MAX_PHOTO=1536*1024,MAX_COUNT=32,MAX_BOOK_BYTES=24*1024*1024;
 const PHOTO_PREFIX='data:image/jpeg;base64,';
-type Material={id:string;sheet:number;text:string;image?:string;createdAt:string};
+type Material={id:string;sheet:number;slot?:number;text:string;image?:string;createdAt:string};
 class Rejected extends Error {
   constructor(readonly status:number,message:string){super(message);}
 }
@@ -27,7 +29,7 @@ async function sheetSet(book:StoredBook|null,user:string){
   let info:Awaited<ReturnType<typeof inspectEngineeringAppendix>>;
   try{info=await inspectEngineeringAppendix({name:'Drawing.pdf',bytes});}
   catch{throw new Rejected(422,'Комплект креслень не вдалося перевірити.');}
-  return {bookId:book.id,title:book.title,digest,sheets:info.formats.map((format,i)=>({number:i+1,format}))};
+  return {bookId:book.id,title:book.title,digest,bytes,sheets:info.formats.map((format,i)=>({number:i+1,format}))};
 }
 const dir=(bookId:string,digest:string)=>path.join(drawingMaterialRoot(bookId),digest);
 const materialFilename=(f:string)=>f.endsWith('.json')&&ID.test(f.slice(0,-5));
@@ -38,6 +40,35 @@ async function records(bookId:string,digest:string):Promise<Material[]> {
   if(files.length>MAX_COUNT)throw new Rejected(507,'Сховище матеріалів перевищує ліміт.');
   const rows=await Promise.all(files.map(async f=>JSON.parse(await fs.readFile(path.join(root,f),'utf8')) as Material));
   return rows.sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+}
+async function storedSlots(bookId:string,digest:string):Promise<SheetSlots[]> {
+  const file=path.join(dir(bookId,digest),'slots.json');
+  try{return JSON.parse(await fs.readFile(file,'utf8')) as SheetSlots[];}
+  catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return [];throw e;}
+}
+async function safePlan(raw:unknown,bytes:Uint8Array){
+  const specs=await declaredDrawingSlots(bytes);
+  if(!Array.isArray(raw)||raw.length>specs.length)throw new Rejected(400,'Некоректний перелік блоків.');
+  const plan:SheetSlots[]=[];
+  try{
+    for(const row of raw){
+      if(!row||!Number.isInteger(row.sheet)||row.sheet<1||row.sheet>specs.length||plan.some(p=>p.sheet===row.sheet))throw Error();
+      const slots=checkSlots(row.slots,specs[row.sheet-1].page);
+      if(slots.length)plan.push({sheet:row.sheet,slots});
+    }
+  }catch{throw new Rejected(400,'Некоректні координати блока аркуша.');}
+  return plan.sort((a,b)=>a.sheet-b.sheet);
+}
+const acceptableAsset=(a:{mimeType:string;sizeBytes:number})=>['image/jpeg','image/png'].includes(a.mimeType)&&a.sizeBytes>0&&a.sizeBytes<=MAX_PHOTO;
+async function fromMedia(assetId:unknown,user:string){
+  if(typeof assetId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(assetId))throw new Rejected(400,'Некоректний номер фото.');
+  const item=await getAsset(assetId);
+  if(!item||item.ownerId!==user||!acceptableAsset(item))throw new Rejected(404,'Доступного фото в медіатеці не знайдено.');
+  const f=await readAsset(assetId);
+  if(!f||f.record.ownerId!==user||!acceptableAsset({mimeType:f.record.mimeType,sizeBytes:f.bytes.length}))throw new Rejected(404,'Доступного фото в медіатеці не знайдено.');
+  const data='data:'+f.record.mimeType+';base64,'+Buffer.from(f.bytes).toString('base64');
+  if(!decodeScanImage(data,null))throw new Rejected(400,'Фото в медіатеці пошкоджено.');
+  return data;
 }
 function parsePhoto(value:unknown){
   if(value===undefined||value===null||value==='')return undefined;
@@ -59,7 +90,15 @@ function wrap(fn:(req:Request,res:Response)=>Promise<unknown>):RequestHandler{
   };
 }
 function registerSheetRoutes(app:Express,base:string,auth:RequestHandler){
-  app.get(base+'/:bookId',auth,wrap(async(req,res)=>res.json(await sheetSet(await getBook(String(req.params.bookId)),owner(req)))));
+  app.get(base+'/:bookId',auth,wrap(async(req,res)=>{
+    const t=await sheetSet(await getBook(String(req.params.bookId)),owner(req));
+    const plan=await storedSlots(t.bookId,t.digest);
+    const materials=await records(t.bookId,t.digest);
+    return res.json({bookId:t.bookId,title:t.title,digest:t.digest,sheets:t.sheets.map(p=>{
+      const slots=plan.find(n=>n.sheet===p.number)?.slots??[];
+      return {...p,slots,occupied:materials.filter(m=>m.sheet===p.number&&m.slot!==undefined).map(m=>m.slot)};
+    })});
+  }));
   app.get(base+'/:bookId/materials',auth,wrap(async(req,res)=>{
     const t=await sheetSet(await getBook(String(req.params.bookId)),owner(req));
     exactRevision(req.query.digest,t.digest);
@@ -74,11 +113,21 @@ function registerSheetRoutes(app:Express,base:string,auth:RequestHandler){
       const input=req.body?.text;
       if(input!==undefined&&(typeof input!=='string'||[...input].length>1200))throw new Rejected(400,'Текст має містити не більше 1200 символів.');
       const text=(typeof input==='string'?input:'').trim();
-      const image=parsePhoto(req.body?.image);
+      const assetId=req.body?.assetId;
+      if(assetId!==undefined&&req.body?.image)throw new Rejected(400,'Виберіть одне джерело фото.');
+      const image=assetId!==undefined?await fromMedia(assetId,owner(req)):parsePhoto(req.body?.image);
+      const slot=req.body?.slot;
+      if(slot!==undefined){
+        if(Array.from(text).length>260)throw new Rejected(400,"Скоротіть підпис для синього блока до 260 символів.");
+        const slots=(await storedSlots(t.bookId,t.digest)).find(row=>row.sheet===sheet)?.slots??[];
+        if(!Number.isInteger(slot)||!slots.some(r=>r.number===slot))throw new Rejected(409,'Цей блок недоступний. Оновіть перелік.');
+      }
       if(!text&&!image)throw new Rejected(400,'Додайте фото або текст.');
       const root=dir(t.bookId,t.digest);
-      if((await records(t.bookId,t.digest)).length>=MAX_COUNT)throw new Rejected(413,'Досягнуто ліміт: 32 матеріали на комплект.');
-      const item:Material={id:randomUUID(),sheet,text,...(image?{image}:{}),createdAt:new Date().toISOString()};
+      const existing=await records(t.bookId,t.digest);
+      if(slot!==undefined&&existing.some(m=>m.sheet===sheet&&m.slot===slot))throw new Rejected(409,'Блок уже зайнятий.');
+      if(existing.length>=MAX_COUNT)throw new Rejected(413,'Досягнуто ліміт: 32 матеріали на комплект.');
+      const item:Material={id:randomUUID(),sheet,text,...(slot!==undefined?{slot}:{}),...(image?{image}:{}),createdAt:new Date().toISOString()};
       const encoded=JSON.stringify(item);
       let bytes=Buffer.byteLength(encoded,'utf8');
       const editions=(await fs.readdir(drawingMaterialRoot(t.bookId)).catch(missingDir)).filter(e=>REV.test(e));
@@ -108,7 +157,30 @@ function registerSheetRoutes(app:Express,base:string,auth:RequestHandler){
     return res.json({ok:true});
   }));
 }
-export function registerDrawingMaterialBookRoutes(app:Express){registerSheetRoutes(app,'/api/drawing-materials/books',requireAuth);}
+export function registerDrawingMaterialBookRoutes(app:Express){
+  const base='/api/drawing-materials/books';
+  registerSheetRoutes(app,base,requireAuth);
+  app.get(base+'/:bookId/library',requireAuth,wrap(async(req,res)=>{
+    await sheetSet(await getBook(String(req.params.bookId)),owner(req));
+    const photos=(await listAssets(owner(req),{})).filter(acceptableAsset).slice(0,100).map(a=>({id:a.id,title:a.title||a.filename}));
+    return res.json({photos});
+  }));
+  app.put(base+'/:bookId/slots',requireAuth,wrap(async(req,res)=>{
+    const plan=await withBookSnapshot(String(req.params.bookId),async book=>{
+      const t=await sheetSet(book,owner(req));
+      exactRevision(req.body?.digest,t.digest);
+      const next=await safePlan(req.body?.plan,t.bytes), old=await storedSlots(t.bookId,t.digest);
+      if(old.length&&JSON.stringify(old)!==JSON.stringify(next))throw new Rejected(409,'Вільні місця цього комплекту вже зафіксовані.');
+      const root=dir(t.bookId,t.digest);
+      await fs.mkdir(root,{recursive:true,mode:0o700});
+      const target=path.join(root,'slots.json'),tmp=target+'.'+randomUUID()+'.tmp';
+      try{await fs.writeFile(tmp,JSON.stringify(next),{mode:0o600,flag:'wx'});await fs.rename(tmp,target);}
+      finally{await fs.rm(tmp,{force:true}).catch(()=>undefined);}
+      return next;
+    });
+    return res.json({plan});
+  }));
+}
 export function registerDrawingMaterialPhoneRoutes(app:Express,now?:()=>Date){
   const auth=requireExternalToken(now), base='/api/external/v1/photo-drafts/drawing-materials/books';
   app.get(base,auth,wrap(async(req,res)=>res.json({books:await listEngineeringBooks(owner(req))})));

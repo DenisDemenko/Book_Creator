@@ -402,6 +402,7 @@ function viewDrawingMaterial() {
   const err=h('p',{class:'muted',role:'alert'});
   const book=h('select',{id:'drawing-book','aria-label':tr('Книга креслень')},h('option',{value:'',text:tr('Виберіть книгу')}));
   const sheet=h('select',{id:'drawing-sheet','aria-label':tr('Номер аркуша'),disabled:true});
+  const slot=h('select',{id:'drawing-slot','aria-label':tr('Блок на аркуші'),disabled:true});
   const file=h('input',{type:'file',accept:'image/*',id:'drawing-photo'});
   const note=h('textarea',{id:'drawing-note',maxlength:1200,rows:4,'aria-label':tr('Текст або підпис')});
   const submit=h('button',{type:'button',class:'primary',disabled:true,text:tr('Надіслати до аркуша')});
@@ -410,34 +411,48 @@ function viewDrawingMaterial() {
     for(const b of r.books||[])book.append(h('option',{value:b.id,text:b.title}));
     if(!(r.books||[]).length)err.textContent=tr('Збережіть у Студії книг книгу з імпортованим комплектом креслень.');
   }).catch(e=>{err.textContent=e.message;});
+  function showSlots(){
+    slot.replaceChildren(h('option',{value:'',text:tr('Окрема сторінка після аркуша')}));
+    const row=target?.sheets?.find(p=>String(p.number)===sheet.value);
+    for(const b of row?.slots||[])slot.append(h('option',{value:b.number,disabled:(row.occupied||[]).includes(b.number),text:tr('Синій блок')+' '+b.number}));
+    slot.disabled=!row?.slots?.length;note.maxLength=1200;
+  }
+  sheet.addEventListener('change',showSlots);
+  slot.addEventListener('change',()=>{note.maxLength=slot.value?260:1200;});
   book.addEventListener('change',async()=>{
-    const run=++request,selected=book.value;target=null;sheet.replaceChildren();sheet.disabled=true;submit.disabled=true;err.textContent='';
+    const run=++request,selected=book.value;target=null;sheet.replaceChildren();sheet.disabled=true;submit.disabled=true;err.textContent='';showSlots();
     if(!selected)return;
     try{
       const t=await api('GET','/drawing-materials/books/'+encodeURIComponent(selected));
       if(run!==request)return;
       target=t;
       for(const p of t.sheets||[])sheet.append(h('option',{value:p.number,text:tr('Аркуш')+' '+p.number+' · '+p.format}));
-      sheet.disabled=!sheet.options.length;submit.disabled=sheet.disabled;
+      sheet.disabled=!sheet.options.length;submit.disabled=sheet.disabled;showSlots();
     }catch(e){if(run===request)err.textContent=e.message;}
   });
   submit.addEventListener('click',async()=>{
     if(!target||!sheet.value||submit.disabled)return;
     if(!file.files?.length&&!note.value.trim()){err.textContent=tr('Додайте фото або текст.');return;}
     const chosen=target,number=sheet.value,form=new FormData();
+    if(slot.value&&chars(note.value)>260){err.textContent=tr('Скоротіть опис для синього блока до 260 символів.');return;}
+    const chosenSlot=slot.value;
     form.set('digest',chosen.digest);form.set('sheet',number);form.set('text',note.value);
+    if(chosenSlot)form.set('slot',chosenSlot);
     if(file.files?.[0])form.set('file',file.files[0]);
-    book.disabled=true;sheet.disabled=true;submit.disabled=true;err.textContent='';
+    book.disabled=true;sheet.disabled=true;slot.disabled=true;submit.disabled=true;err.textContent='';
     try{
       await api('POST','/drawing-materials/books/'+encodeURIComponent(chosen.bookId)+'/materials',form,true);
-      file.value='';note.value='';toast(tr('Матеріал додано до аркуша')+' '+number);
+      file.value='';note.value='';
+      if(chosenSlot){const page=target.sheets.find(p=>String(p.number)===number);if(page)page.occupied=[...(page.occupied||[]),Number(chosenSlot)];}
+      toast(tr('Матеріал додано до аркуша')+' '+number);
     }catch(e){err.textContent=e.message;}
-    finally{book.disabled=false;sheet.disabled=false;submit.disabled=false;}
+    finally{book.disabled=false;sheet.disabled=false;submit.disabled=false;showSlots();}
   });
   return h('section',{class:'card'},
     h('h2',{text:tr('Фото й текст до аркуша креслення')}),
     h('label',{for:'drawing-book',text:tr('Книга креслень')}),book,
     h('label',{for:'drawing-sheet',text:tr('Номер аркуша')}),sheet,
+    h('label',{for:'drawing-slot',text:tr('Блок на аркуші')}),slot,
     h('label',{for:'drawing-photo',text:tr('Фотографія')}),file,
     h('label',{for:'drawing-note',text:tr('Текст або підпис')}),note,submit,err);
 }

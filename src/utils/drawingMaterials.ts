@@ -1,5 +1,6 @@
-export type SheetMaterial = {id:string;sheet:number;text:string;image?:string;createdAt:string};
-export type SheetTargets = {bookId:string;title:string;digest:string;sheets:Array<{number:number;format:string}>};
+import type {PhotoSlot} from "./drawingSlots";
+export type SheetMaterial = {id:string;sheet:number;slot?:number;text:string;image?:string;createdAt:string};
+export type SheetTargets = {bookId:string;title:string;digest:string;sheets:Array<{number:number;format:string;slots?:PhotoSlot[]}>};
 
 export async function drawingMaterialsApi<T>(bookId:string,suffix='',init?:RequestInit):Promise<T>{
   const r=await fetch('/api/drawing-materials/books/'+encodeURIComponent(bookId)+suffix,{credentials:'include',cache:'no-store',...init});
