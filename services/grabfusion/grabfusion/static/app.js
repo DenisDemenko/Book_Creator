@@ -460,6 +460,7 @@ function viewDrawingMaterial() {
     form.set('digest',chosen.digest);form.set('sheet',number);form.set('text',note.value);
     if(chosenSlot)form.set('slot',chosenSlot);
     const photo=selectedPhoto;
+    let saved=false;
     book.disabled=true;sheet.disabled=true;slot.disabled=true;submit.disabled=true;note.disabled=true;lockPhoto(true);err.textContent='';
     try{
       if(photo){
@@ -467,11 +468,14 @@ function viewDrawingMaterial() {
         form.set('file',resized,resized===photo?photo.name:'drawing-photo.jpg');
       }
       await api('POST','/drawing-materials/books/'+encodeURIComponent(chosen.bookId)+'/materials',form,true);
-      setPhoto(null);note.value='';
+      saved=true;setPhoto(null);note.value='';
       if(chosenSlot){const page=target.sheets.find(p=>String(p.number)===number);if(page)page.occupied=[...(page.occupied||[]),Number(chosenSlot)];}
       toast(tr('Матеріал додано до аркуша')+' '+number);
     }catch(e){err.textContent=e.message;}
-    finally{book.disabled=false;sheet.disabled=false;submit.disabled=false;note.disabled=false;lockPhoto(false);showSlots();}
+    finally{
+      book.disabled=false;sheet.disabled=false;submit.disabled=false;note.disabled=false;lockPhoto(false);showSlots();
+      if(!saved&&chosenSlot){slot.value=chosenSlot;note.maxLength=260;}
+    }
   });
   return h('section',{class:'card'},
     h('h2',{text:tr('Фото й текст до аркуша креслення')}),
