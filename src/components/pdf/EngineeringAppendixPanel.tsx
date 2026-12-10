@@ -8,6 +8,70 @@ type Entry = DrawingAppendix & AppendixInfo & { id: number };
 type Props = { basePdf: Blob | null; basePages: number | null; ready: boolean; initialAppendix?: DrawingAppendix; bookId?:string };
 const button='rounded-lg border border-slate-600 px-3 py-2 font-medium disabled:opacity-40';
 
+/** PDF.js canvas avoids the limited embedded PDF viewer on iPhone. */
+function DrawingSheetPreview({entry}:{entry:Entry}) {
+  const [sheet,setSheet]=useState(1),[pending,setPending]=useState(true),[failed,setFailed]=useState(false);
+  const canvas=useRef<HTMLCanvasElement>(null);
+  const documentTask=useRef<Promise<import('pdfjs-dist').PDFDocumentProxy>|null>(null);
+  useEffect(()=>{
+    let active=true, destroy:(()=>Promise<void>)|undefined;
+    documentTask.current=(async()=>{
+      const pdf=await import('pdfjs-dist');
+      if(!pdf.GlobalWorkerOptions.workerSrc)pdf.GlobalWorkerOptions.workerSrc=(await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+      if(!active)throw Error('Preview closed');
+      const task=pdf.getDocument({data:new Uint8Array(entry.bytes)});
+      destroy=()=>task.destroy();
+      return task.promise;
+    })();
+    void documentTask.current.catch(()=>{});
+    return ()=>{active=false;void destroy?.().catch(()=>{});};
+  },[entry.bytes]);
+  useEffect(()=>{
+    let active=true, cancel:(()=>void)|undefined;
+    const target=canvas.current;
+    const source=documentTask.current;
+    if(!target||!source)return;
+    setPending(true);setFailed(false);
+    void (async()=>{
+      const doc=await source,page=await doc.getPage(sheet);
+      if(!active)return;
+      const natural=page.getViewport({scale:1});
+      const view=page.getViewport({scale:Math.min(2.5,1700/Math.max(natural.width,natural.height))});
+      // Render on a fresh canvas so rapid page changes cannot race the previous task.
+      const buffer=window.document.createElement('canvas');
+      buffer.width=Math.ceil(view.width);buffer.height=Math.ceil(view.height);
+      const task=page.render({canvas:buffer,viewport:view,background:'rgb(255,255,255)'});
+      cancel=()=>task.cancel();
+      await task.promise;
+      if(!active)return;
+      target.width=buffer.width;target.height=buffer.height;
+      const ctx=target.getContext('2d');if(!ctx)throw Error('Canvas unavailable');
+      ctx.drawImage(buffer,0,0);
+      setPending(false);
+    })().catch(()=>{if(active){setFailed(true);setPending(false);}});
+    return ()=>{active=false;cancel?.();};
+  },[entry.bytes,sheet]);
+  return <div className="w-full space-y-2 rounded-lg border border-slate-600 bg-slate-950 p-2" aria-label="Перегляд оригінальних аркушів">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <button type="button" className={button+' min-h-11'} disabled={sheet<=1} onClick={()=>setSheet(n=>Math.max(1,n-1))}>Попередній</button>
+      <span className="text-sm" aria-live="polite">Аркуш {sheet} з {entry.pages}</span>
+      <button type="button" className={button+' min-h-11'} disabled={sheet>=entry.pages} onClick={()=>setSheet(n=>Math.min(entry.pages,n+1))}>Наступний</button>
+    </div>
+    {pending&&<p role="status" className="text-sm">Завантажуємо аркуш…</p>}
+    {failed&&<p role="alert" className="text-sm text-amber-200">Перегляд недоступний у цьому браузері. Натисніть «Зберегти оригінал PDF».</p>}
+    <canvas ref={canvas} role="img" aria-label={'Креслення, аркуш '+sheet} hidden={pending||failed} className="mx-auto h-auto max-w-full bg-white"/>
+  </div>;
+}
+
+function downloadOriginal(entry:Entry) {
+  const url=URL.createObjectURL(new Blob([new Uint8Array(entry.bytes)],{type:'application/pdf'}));
+  const link=document.createElement('a');
+  link.href=url;link.download=entry.name;
+  document.body.appendChild(link);
+  link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60_000);
+}
+
 /** Local-only PDF assembly. The explanatory text/specification remains in the
  * book editor; exact engineering pages are appended to its authoritative PDF. */
 export function EngineeringAppendixPanel({basePdf,basePages,ready,initialAppendix,bookId}:Props) {
@@ -15,10 +79,11 @@ export function EngineeringAppendixPanel({basePdf,basePages,ready,initialAppendi
   const [sheetMaterials,setSheetMaterials]=useState<SheetMaterial[]>([]),[materialsReady,setMaterialsReady]=useState(false);
   const [withBlocks,setWithBlocks]=useState(false),[slotPlan,setSlotPlan]=useState<SheetSlots[]>([]);
   const [error,setError]=useState(''),[ranges,setRanges]=useState<AppendixRange[]>([]),[status,setStatus]=useState('');
+  const [previewId,setPreviewId]=useState<number|null>(null);
   const sequence=useRef(0),operation=useRef(false),source=useRef({basePdf,ready}),mounted=useRef(true);
   useEffect(()=>{source.current={basePdf,ready};setRanges([]);setStatus('');},[basePdf,ready]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  useEffect(()=>{if(!initialAppendix)return;let cancelled=false;setEntries([]);void inspectEngineeringAppendix(initialAppendix).then(info=>{if(!cancelled)setEntries([{...initialAppendix,...info,id:++sequence.current}]);}).catch(e=>{if(!cancelled)setError(String(e));});return()=>{cancelled=true;};},[initialAppendix]);
+  useEffect(()=>{if(!initialAppendix)return;let cancelled=false;setEntries([]);setPreviewId(null);void inspectEngineeringAppendix(initialAppendix).then(info=>{if(!cancelled){const id=++sequence.current;setEntries([{...initialAppendix,...info,id}]);setPreviewId(id);}}).catch(e=>{if(!cancelled)setError(String(e));});return()=>{cancelled=true;};},[initialAppendix]);
   const total=entries.reduce((n,e)=>n+e.bytes.length,0);
   async function selectFiles(files:File[]) {
     if(!files.length||operation.current)return;
@@ -71,19 +136,24 @@ export function EngineeringAppendixPanel({basePdf,basePages,ready,initialAppendi
   let upcoming=(basePages??0)+1;
   return <section className="mt-4 space-y-3 rounded-xl border border-slate-700 bg-slate-900/80 p-3" aria-label="Інженерні додатки Fusion Lab">
     <h2 className="font-semibold text-emerald-300">Конструкторська документація · креслення Fusion Lab</h2>
-    <p className="text-xs text-slate-300">Пояснювальну записку й специфікацію редагуйте як розділи книги. Додайте PDF з Drawing Studio після текстової частини: кожен аркуш залишається у власному фізичному форматі A0–A4, з оригінальним масштабом, штрихуванням і основним написом. Дані не завантажуються на сервер.</p>
+    <p className="text-xs text-slate-300">Пояснювальну записку й специфікацію редагуйте як розділи книги. Додайте PDF з Drawing Studio після текстової частини: кожен аркуш залишається у власному фізичному форматі A0–A4, з оригінальним масштабом, штрихуванням і основним написом. Аркуші можна переглядати й зберігати окремо, не створюючи PDF усієї книги.</p>
     <label className={button+' relative inline-flex cursor-pointer overflow-hidden'}>
       Додати PDF креслень
       <input type="file" multiple aria-label="Додати PDF креслень" disabled={busy||entries.length>=MAX_APPENDICES} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void selectFiles(files);}}/>
     </label>
-    <p className="text-xs text-slate-400">До 10 комплектів по 30 аркушів, 20 МіБ на файл, разом 60 МіБ. Додатки зберігаються лише в цій відкритій сесії; вихідні PDF залиште на пристрої.</p>
+    <p className="text-xs text-slate-400">До 10 комплектів по 30 аркушів, 20 МіБ на файл, разом 60 МіБ. PDF із креслярського комплекту зберігається разом із проєктом. Файли, додані кнопкою вище, доступні лише в цій сесії.</p>
     {entries.map((entry,i)=>{
       const first=upcoming,last=first+entry.pages-1;upcoming=last+1;
       return <div key={entry.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 p-2">
         <div className="min-w-0 flex-1"><p className="break-all text-sm">{i+1}. {entry.name}</p><p className="text-xs text-slate-400">{entry.pages} арк. · {[...new Set(entry.formats)].join(', ')}{ready&&basePages!=null?' · фізичні сторінки '+first+'–'+last:''}</p></div>
+        <div className="flex w-full flex-wrap gap-2">
+          <button type="button" className={button+' min-h-11'} aria-expanded={previewId===entry.id} onClick={()=>setPreviewId(id=>id===entry.id?null:entry.id)}>{previewId===entry.id?'Згорнути аркуші':'Переглянути креслення'}</button>
+          <button type="button" className={button+' min-h-11'} onClick={()=>downloadOriginal(entry)}>Зберегти оригінал PDF</button>
+        </div>
         <button type="button" className={button} disabled={busy||i===0} aria-label={'Підняти додаток '+(i+1)} onClick={()=>move(i,-1)}>↑</button>
         <button type="button" className={button} disabled={busy||i===entries.length-1} aria-label={'Опустити додаток '+(i+1)} onClick={()=>move(i,1)}>↓</button>
         <button type="button" className={button} disabled={busy} onClick={()=>{setEntries(v=>v.filter(e=>e.id!==entry.id));if(entry.bytes===initialAppendix?.bytes){setSheetMaterials([]);setMaterialsReady(false);setSlotPlan([]);setWithBlocks(false);}setRanges([]);setStatus('');}}>Видалити</button>
+        {previewId===entry.id&&<DrawingSheetPreview key={entry.id} entry={entry}/>}
       </div>;
     })}
     {bookId&&initialAppendix&&entries.some(e=>e.bytes===initialAppendix.bytes)&&<DrawingMaterialsPanel bookId={bookId} bytes={initialAppendix.bytes} locked={busy} onMaterials={setSheetMaterials} onReady={setMaterialsReady} withBlocks={withBlocks} onBlocks={setWithBlocks} onSlotPlan={setSlotPlan}/>}
