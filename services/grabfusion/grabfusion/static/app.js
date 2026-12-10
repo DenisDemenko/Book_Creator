@@ -403,7 +403,28 @@ function viewDrawingMaterial() {
   const book=h('select',{id:'drawing-book','aria-label':tr('Книга креслень')},h('option',{value:'',text:tr('Виберіть книгу')}));
   const sheet=h('select',{id:'drawing-sheet','aria-label':tr('Номер аркуша'),disabled:true});
   const slot=h('select',{id:'drawing-slot','aria-label':tr('Блок на аркуші'),disabled:true});
-  const file=h('input',{type:'file',accept:'image/*',id:'drawing-photo'});
+  // Camera and gallery must have different inputs: capture hints the rear camera,
+  // while the gallery picker deliberately has no capture attribute.
+  const camera=h('input',{type:'file',accept:'image/*',capture:'environment',id:'drawing-camera',hidden:true});
+  const gallery=h('input',{type:'file',accept:'image/*',id:'drawing-photo',hidden:true});
+  const cameraButton=h('button',{type:'button',class:'btn primary',id:'drawing-camera-button',text:tr('Зняти камерою'),onclick:()=>camera.click()});
+  const galleryButton=h('button',{type:'button',class:'btn',id:'drawing-gallery-button',text:tr('Галерея телефона'),onclick:()=>gallery.click()});
+  const photoName=h('p',{class:'muted','aria-live':'polite',hidden:true});
+  const clearPhoto=h('button',{type:'button',class:'small',text:tr('Видалити фото'),hidden:true,onclick:()=>setPhoto(null)});
+  let selectedPhoto=null;
+  function setPhoto(photo){
+    selectedPhoto=photo;
+    photoName.textContent=photo?.name||'';
+    photoName.hidden=clearPhoto.hidden=!photo;
+  }
+  for(const picker of [camera,gallery])picker.addEventListener('change',()=>{
+    const photo=picker.files?.[0];
+    if(photo)setPhoto(photo);
+    picker.value=''; // Cancelling one picker must not discard the other selection.
+  });
+  function lockPhoto(locked){
+    for(const control of [camera,gallery,cameraButton,galleryButton,clearPhoto])control.disabled=locked;
+  }
   const note=h('textarea',{id:'drawing-note',maxlength:1200,rows:4,'aria-label':tr('Текст або підпис')});
   const submit=h('button',{type:'button',class:'primary',disabled:true,text:tr('Надіслати до аркуша')});
   let target=null,request=0;
@@ -432,28 +453,37 @@ function viewDrawingMaterial() {
   });
   submit.addEventListener('click',async()=>{
     if(!target||!sheet.value||submit.disabled)return;
-    if(!file.files?.length&&!note.value.trim()){err.textContent=tr('Додайте фото або текст.');return;}
+    if(!selectedPhoto&&!note.value.trim()){err.textContent=tr('Додайте фото або текст.');return;}
     const chosen=target,number=sheet.value,form=new FormData();
     if(slot.value&&chars(note.value)>260){err.textContent=tr('Скоротіть опис для синього блока до 260 символів.');return;}
     const chosenSlot=slot.value;
     form.set('digest',chosen.digest);form.set('sheet',number);form.set('text',note.value);
     if(chosenSlot)form.set('slot',chosenSlot);
-    if(file.files?.[0])form.set('file',file.files[0]);
-    book.disabled=true;sheet.disabled=true;slot.disabled=true;submit.disabled=true;err.textContent='';
+    const photo=selectedPhoto;
+    let saved=false;
+    book.disabled=true;sheet.disabled=true;slot.disabled=true;submit.disabled=true;note.disabled=true;lockPhoto(true);err.textContent='';
     try{
+      if(photo){
+        const resized=await downscale(photo,1600);
+        form.set('file',resized,resized===photo?photo.name:'drawing-photo.jpg');
+      }
       await api('POST','/drawing-materials/books/'+encodeURIComponent(chosen.bookId)+'/materials',form,true);
-      file.value='';note.value='';
+      saved=true;setPhoto(null);note.value='';
       if(chosenSlot){const page=target.sheets.find(p=>String(p.number)===number);if(page)page.occupied=[...(page.occupied||[]),Number(chosenSlot)];}
       toast(tr('Матеріал додано до аркуша')+' '+number);
     }catch(e){err.textContent=e.message;}
-    finally{book.disabled=false;sheet.disabled=false;submit.disabled=false;showSlots();}
+    finally{
+      book.disabled=false;sheet.disabled=false;submit.disabled=false;note.disabled=false;lockPhoto(false);showSlots();
+      if(!saved&&chosenSlot){slot.value=chosenSlot;note.maxLength=260;}
+    }
   });
   return h('section',{class:'card'},
     h('h2',{text:tr('Фото й текст до аркуша креслення')}),
     h('label',{for:'drawing-book',text:tr('Книга креслень')}),book,
     h('label',{for:'drawing-sheet',text:tr('Номер аркуша')}),sheet,
     h('label',{for:'drawing-slot',text:tr('Блок на аркуші')}),slot,
-    h('label',{for:'drawing-photo',text:tr('Фотографія')}),file,
+    h('div',{class:'shoot',role:'group','aria-label':tr('Фотографія')},cameraButton,galleryButton,camera,gallery),
+    h('div',{class:'row'},photoName,clearPhoto),
     h('label',{for:'drawing-note',text:tr('Текст або підпис')}),note,submit,err);
 }
 
