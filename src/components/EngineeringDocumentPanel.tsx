@@ -5,8 +5,8 @@ import {base64ToBytes,stageEngineering} from '../utils/engineeringHandoff';
 import {inspectEngineeringAppendix} from '../utils/engineeringAppendices';
 import {DrawingSheetPreview} from './pdf/EngineeringAppendixPanel';
 import {DrawingMaterialsPanel} from './pdf/DrawingMaterialsPanel';
-import {declaredDrawingSlots,type SheetSlots,type SlotPage} from '../utils/drawingSlots';
-import type {SheetMaterial} from '../utils/drawingMaterials';
+import {declaredDrawingSlots,detectBookDrawingSlots,type SheetSlots,type SlotPage,type PhotoSlot} from '../utils/drawingSlots';
+import {drawingDigest,drawingMaterialsApi,type SheetMaterial} from '../utils/drawingMaterials';
 function download(blob:Blob,name:string){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);}
 export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfEditor,beforeOpenDrawing}:{book:Book;onUpdate:(b:Book)=>void;canEditLayout:boolean;onOpenPdfEditor?:()=>void;beforeOpenDrawing?:()=>Promise<boolean>}){
  const data=book.engineeringDocument;
@@ -15,6 +15,8 @@ export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfE
  const [materials,setMaterials]=useState<SheetMaterial[]>([]),[slotPlan,setSlotPlan]=useState<SheetSlots[]>([]),[materialsReady,setMaterialsReady]=useState(false),[withBlocks,setWithBlocks]=useState(true);
  const [selection,setSelection]=useState<{sheet:number;slot?:number}>({sheet:1});
  const materialEditor=useRef<HTMLDivElement>(null);
+ const [movePending,setMovePending]=useState(false),[moveError,setMoveError]=useState(''),[planRevision,setPlanRevision]=useState(0);
+ const moveLock=useRef(false);
  useEffect(()=>{setMaterials([]);setSlotPlan([]);setMaterialsReady(false);setSelection({sheet:1});setWithBlocks(true);},[book.id,data?.pdfBase64]);
  const [opening,setOpening]=useState(false),[openError,setOpenError]=useState('');
  useEffect(()=>{
@@ -24,6 +26,19 @@ export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfE
   return ()=>{active=false;};
  },[data?.pdfBase64]);
  if(!data)return null;
+ async function moveSlot(sheet:number,slot:PhotoSlot){
+  if(!preview||!materialsReady||moveLock.current||!canEditLayout||book.accessRestricted)return;
+  moveLock.current=true;setMovePending(true);setMoveError('');
+  try{
+   const previousPlan=slotPlan;
+   const plan=previousPlan.map(p=>p.sheet!==sheet?p:{...p,slots:p.slots.map(s=>s.number===slot.number?slot:s)});
+   await detectBookDrawingSlots(preview.bytes,undefined,plan);
+   const digest=await drawingDigest(preview.bytes);
+   const saved=await drawingMaterialsApi<{plan:SheetSlots[]}>(book.id,'/slots',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest,plan,previousPlan,move:true})});
+   setSlotPlan(saved.plan);setPlanRevision(n=>n+1);
+  }catch(e){setMoveError(e instanceof Error?e.message:String(e));}
+  finally{moveLock.current=false;setMovePending(false);}
+ }
  async function openDrawing(){
   if(!data||opening)return;
   setOpening(true);setOpenError('');
@@ -41,8 +56,10 @@ export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfE
  <button type="button" className="rounded border px-3 py-2" onClick={()=>download(new Blob([new Uint8Array(base64ToBytes(data.pdfBase64))],{type:'application/pdf'}),'FusionLab-drawing.pdf')}>PDF креслень</button>
  {canEditLayout&&(['dstu-technical','eu-technical'] as const).map(id=><button type="button" key={id} className="rounded border px-3 py-2" onClick={()=>onUpdate({...book,layoutConfig:applyBookDesignTheme(book.layoutConfig,id)})}>{id==='dstu-technical'?'Застосувати ДСТУ до документа':'Застосувати профіль ЄС до документа'}</button>)}
  </div>
- <div className="mt-3"><h4 className="mb-2 font-semibold">Аркуші креслень у Книга і текст</h4>{preview?.source===data.pdfBase64?<DrawingSheetPreview key={book.id} entry={preview} pageSizes={preview.pageSizes} slotPlan={materialsReady?slotPlan:preview.declared} materials={materials} activeSlot={selection.slot===undefined?undefined:{sheet:selection.sheet,slot:selection.slot}} onSheetChange={sheet=>setSelection({sheet})} onSelectSlot={!book.accessRestricted&&canEditLayout?(sheet,slot)=>{setWithBlocks(true);setSelection({sheet,slot});materialEditor.current?.scrollIntoView({behavior:'smooth',block:'start'});}:undefined}/>:previewError?<p role="alert">{previewError}</p>:<p role="status">Готуємо креслення…</p>}</div>
- {preview?.source===data.pdfBase64&&!book.accessRestricted&&canEditLayout&&<div ref={materialEditor} className="mt-3 scroll-mt-24"><DrawingMaterialsPanel key={book.id} bookId={book.id} bytes={preview.bytes} locked={opening} onMaterials={setMaterials} onReady={setMaterialsReady} withBlocks={withBlocks} onBlocks={setWithBlocks} onSlotPlan={setSlotPlan} selection={selection} interactive/></div>}
+ <div className="mt-3"><h4 className="mb-2 font-semibold">Аркуші креслень у Книга і текст</h4>{preview?.source===data.pdfBase64?<DrawingSheetPreview key={book.id} entry={preview} pageSizes={preview.pageSizes} slotPlan={materialsReady?slotPlan:preview.declared} materials={materials} movePending={movePending} onMoveSlot={materialsReady&&canEditLayout&&!book.accessRestricted?moveSlot:undefined} activeSlot={selection.slot===undefined?undefined:{sheet:selection.sheet,slot:selection.slot}} onSheetChange={sheet=>setSelection({sheet})} onSelectSlot={!book.accessRestricted&&canEditLayout?(sheet,slot)=>{setWithBlocks(true);setSelection({sheet,slot});materialEditor.current?.scrollIntoView({behavior:'smooth',block:'start'});}:undefined}/>:previewError?<p role="alert">{previewError}</p>:<p role="status">Готуємо креслення…</p>}</div>
+ {materialsReady&&canEditLayout&&<p className="text-xs">Перетягніть блакитну рамку мишею або пальцем. Нове місце має бути вільним від креслення. {movePending?'Перевіряємо і зберігаємо…':''}</p>}
+ {moveError&&<p role="alert" className="text-amber-200">{moveError}</p>}
+ {preview?.source===data.pdfBase64&&!book.accessRestricted&&canEditLayout&&<div ref={materialEditor} className="mt-3 scroll-mt-24"><DrawingMaterialsPanel key={book.id} bookId={book.id} bytes={preview.bytes} locked={opening||movePending} planRevision={planRevision} onMaterials={setMaterials} onReady={setMaterialsReady} withBlocks={withBlocks} onBlocks={setWithBlocks} onSlotPlan={setSlotPlan} selection={selection} interactive/></div>}
  <p className="mt-2 text-xs text-slate-400">У PDF DesignCraft замість Times New Roman доступний DejaVu Serif. Не видаємо його за точну нормативну гарнітуру. У кресленнях масштаб і написи не переформатовуються.</p>
  </aside>;
 }
