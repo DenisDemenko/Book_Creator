@@ -1,11 +1,13 @@
 import React,{useEffect,useState} from 'react';
-import {detectBookDrawingSlots,type SheetSlots} from '../../utils/drawingSlots';
+import {detectBookDrawingSlots,declaredDrawingSlots,type SheetSlots} from '../../utils/drawingSlots';
 import {compactJpeg,drawingDigest,drawingMaterialsApi,DrawingMaterialsHttpError,type SheetMaterial,type SheetTargets} from '../../utils/drawingMaterials';
 
-export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,withBlocks,onBlocks,onSlotPlan}:{bookId:string;bytes:Uint8Array;locked:boolean;onMaterials:(rows:SheetMaterial[])=>void;onReady:(ready:boolean)=>void;withBlocks:boolean;onBlocks:(enabled:boolean)=>void;onSlotPlan:(plan:SheetSlots[])=>void}){
+export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,withBlocks,onBlocks,onSlotPlan,selection,interactive=false}:{bookId:string;bytes:Uint8Array;locked:boolean;onMaterials:(rows:SheetMaterial[])=>void;onReady:(ready:boolean)=>void;withBlocks:boolean;onBlocks:(enabled:boolean)=>void;onSlotPlan:(plan:SheetSlots[])=>void;selection?:{sheet:number;slot?:number};interactive?:boolean}){
   const [target,setTarget]=useState<SheetTargets|null>(null),[items,setItems]=useState<SheetMaterial[]>([]);
   const [sheet,setSheet]=useState(1),[text,setText]=useState(''),[image,setImage]=useState<string>(),[busy,setBusy]=useState(false);
   const [slot,setSlot]=useState<number|undefined>(),[assetId,setAssetId]=useState(""),[library,setLibrary]=useState<Array<{id:string;title:string}>>([]);
+  const [editId,setEditId]=useState<string>(),[clearImage,setClearImage]=useState(false);
+  const [resizeWidth,setResizeWidth]=useState(''),[resizeHeight,setResizeHeight]=useState('');
   const [error,setError]=useState(''),[status,setStatus]=useState(''),[refresh,setRefresh]=useState(0);
   useEffect(()=>{
     let active=true;
@@ -25,22 +27,53 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
     void (async()=>{
       const [digest,next]=await Promise.all([drawingDigest(bytes),readTarget()]);
       if(digest!==next.digest)throw Error('Збережіть поточну книгу з цим PDF, щоб телефон бачив саме ці аркуші.');
+      if(interactive&&!next.sheets.some(p=>p.slots?.length)){
+        const declared=await declaredDrawingSlots(bytes);
+        if(declared.some(p=>p.slots.length)){
+          const plan=await detectBookDrawingSlots(bytes);
+          if(plan.length){
+            const saved=await drawingMaterialsApi<{plan:SheetSlots[]}>(bookId,'/slots',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest,plan}),signal:controller.signal});
+            for(const s of next.sheets)s.slots=saved.plan.find(p=>p.sheet===s.number)?.slots??[];
+          }
+        }
+      }
       const r=await drawingMaterialsApi<{materials:SheetMaterial[]}>(bookId,'/materials?digest='+digest,{signal:controller.signal});
-      if(active){setTarget(next);setSheet(n=>Math.min(n,next.sheets.length));setItems(r.materials);onMaterials(r.materials);onSlotPlan(next.sheets.flatMap(p=>p.slots?.length?[{sheet:p.number,slots:p.slots}]:[]));onReady(true);}
+      if(active){setTarget(next);setSheet(n=>Math.min(n,next.sheets.length));setItems(r.materials);onMaterials(r.materials);onSlotPlan(next.sheets.flatMap(p=>p.slots?.length?[{sheet:p.number,slots:p.slots}]:[]));onReady(true);if(interactive&&next.sheets.some(p=>p.slots?.length))onBlocks(true);}
     })().catch(e=>{if(active)setError(e instanceof Error?e.message:String(e));});
     return ()=>{active=false;controller.abort();};
-  },[bookId,bytes,onMaterials,onReady,onSlotPlan,refresh]);
+  },[bookId,bytes,onMaterials,onReady,onSlotPlan,refresh,interactive,onBlocks]);
   useEffect(()=>{
     const check=()=>{if(document.visibilityState==='visible')setRefresh(n=>n+1);};
     document.addEventListener('visibilitychange',check);
     return ()=>document.removeEventListener('visibilitychange',check);
   },[]);
+  useEffect(()=>{
+    if(!selection)return;
+    setSheet(selection.sheet);setSlot(selection.slot);
+    const m=items.find(v=>v.sheet===selection.sheet&&v.slot===selection.slot&&selection.slot!==undefined);
+    setEditId(m?.id);setText(m?.text??'');setImage(undefined);setAssetId('');setClearImage(false);
+    const s=target?.sheets.find(p=>p.number===selection.sheet)?.slots?.find(p=>p.number===selection.slot);
+    if(s){setResizeWidth((s.width*25.4/72).toFixed(3));setResizeHeight((s.height*25.4/72).toFixed(3));}
+  },[selection,target,items]);
+  async function resize(){
+    if(!target||!slot||busy||locked)return;
+    setBusy(true);setError('');
+    try{
+      const width=Number(resizeWidth)*72/25.4,height=Number(resizeHeight)*72/25.4;
+      if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)throw Error('Введіть коректні розміри у мм.');
+      const previousPlan=target.sheets.flatMap(p=>p.slots?.length?[{sheet:p.number,slots:p.slots}]:[]);
+      const plan=previousPlan.map(p=>p.sheet!==sheet?p:{...p,slots:p.slots.map(s=>s.number!==slot?s:{...s,width,height,y:s.y+s.height-height})});
+      await detectBookDrawingSlots(bytes,undefined,plan);
+      await drawingMaterialsApi(bookId,'/slots',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest:target.digest,plan,previousPlan,resize:true})});
+      setStatus('Розмір блока збережено.');setRefresh(v=>v+1);
+    }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+  }
   async function save(){
-    if(!target||busy||locked||(!text.trim()&&!image&&!assetId))return;
+    if(!target||busy||locked||(!text.trim()&&!image&&!assetId&&!(editId&&!clearImage&&items.find(v=>v.id===editId)?.image)))return;
     setBusy(true);setError('');setStatus('');
     try{
-      await drawingMaterialsApi(bookId,'/materials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest:target.digest,sheet,slot:withBlocks?slot:undefined,text,image,assetId:assetId||undefined})});
-      setText('');setImage(undefined);setAssetId('');setSlot(undefined);setStatus('Матеріал додано до аркуша '+sheet+'.');setRefresh(v=>v+1);
+      await drawingMaterialsApi(bookId,'/materials'+(editId?'/'+encodeURIComponent(editId):''),{method:editId?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest:target.digest,sheet,slot:withBlocks?slot:undefined,text,image,assetId:assetId||undefined,clearImage})});
+      setText('');setImage(undefined);setAssetId('');setEditId(undefined);setClearImage(false);setStatus('Матеріал збережено до аркуша '+sheet+'.');setRefresh(v=>v+1);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
@@ -79,13 +112,20 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={withBlocks} onChange={e=>void configureBlocks(e.target.checked)}/>Експорт із синіми блоками на вільному місці</label>
       <p className="text-xs text-slate-400">Без галочки матеріали підуть після аркушів. Позначки, уже намальовані у вихідному PDF, не стираються.</p>
       <label className="block text-sm">Аркуш оригінального PDF
-        <select className="ml-2 rounded bg-slate-800 p-1" value={sheet} onChange={e=>{setSheet(Number(e.target.value));setSlot(undefined);}}>
+        <select className="ml-2 rounded bg-slate-800 p-1" value={sheet} onChange={e=>{setSheet(Number(e.target.value));setSlot(undefined);setEditId(undefined);setText('');setImage(undefined);setAssetId('');setClearImage(false);}}>
           {target.sheets.map(x=><option key={x.number} value={x.number}>Аркуш {x.number} · {x.format}</option>)}
         </select>
       </label>
-      {withBlocks&&slots.length>0&&<label className="block text-sm">Місце матеріалу <select className="rounded bg-slate-800 p-1" value={slot??''} onChange={e=>setSlot(e.target.value?Number(e.target.value):undefined)}>
-        <option value="">Окрема сторінка після аркуша</option>{slots.map(s=><option key={s.number} value={s.number} disabled={items.some(m=>m.sheet===sheet&&m.slot===s.number)}>Синій блок {s.number}</option>)}
+      {withBlocks&&slots.length>0&&<label className="block text-sm">Місце матеріалу <select className="rounded bg-slate-800 p-1" value={slot??''} onChange={e=>{const id=e.target.value?Number(e.target.value):undefined;setSlot(id);const m=items.find(v=>v.sheet===sheet&&id!==undefined&&v.slot===id);setEditId(m?.id);setText(m?.text??'');setImage(undefined);setAssetId('');setClearImage(false);const s=slots.find(v=>v.number===id);if(s){setResizeWidth((s.width*25.4/72).toFixed(3));setResizeHeight((s.height*25.4/72).toFixed(3));}}}>
+        <option value="">Окрема сторінка після аркуша</option>{slots.map(s=><option key={s.number} value={s.number}>Синій блок {s.number}</option>)}
       </select></label>}
+      {interactive&&withBlocks&&slot&&<div className="flex flex-wrap items-end gap-2 rounded border p-2">
+        <label>Ширина, мм<input className="block w-28 rounded bg-slate-800 p-1" type="number" step="0.1" value={resizeWidth} onChange={e=>setResizeWidth(e.target.value)}/></label>
+        <label>Висота, мм<input className="block w-28 rounded bg-slate-800 p-1" type="number" step="0.1" value={resizeHeight} onChange={e=>setResizeHeight(e.target.value)}/></label>
+        <button type="button" className="rounded border px-2 py-1" onClick={()=>void resize()}>Застосувати розмір</button>
+        <p className="w-full text-xs">Лише в межах перевіреного початкового місця. Мінімум 42 × 35 мм. Первинний PDF не переписується.</p>
+      </div>}
+      {editId&&items.find(v=>v.id===editId)?.image&&!clearImage&&<button type="button" className="rounded border px-2 py-1" onClick={()=>setClearImage(true)}>Прибрати збережене фото</button>}
       <label className="block text-sm">Текст або підпис<textarea className="block w-full rounded bg-slate-800 p-2" rows={3} maxLength={withBlocks&&slot?260:1200} value={text} onChange={e=>setText(e.target.value)}/></label>
       <label className="block text-sm">Фотографія<input className="block max-w-full" type="file" accept="image/*" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;setBusy(true);setError('');setAssetId("");void compactJpeg(f).then(setImage).catch(err=>setError(String(err))).finally(()=>setBusy(false));}}/></label>
       <button type="button" className="rounded border px-2 py-1" onClick={()=>void loadLibrary()}>Вибрати з медіатеки</button>
@@ -93,7 +133,7 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
         <option value="">Вибрати фото</option>{library.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}
       </select>}
       {image&&<div className="flex items-center gap-2"><img src={image} className="h-20 w-auto object-contain" alt="Фото для додавання"/><button type="button" className="rounded border px-2 py-1" onClick={()=>setImage(undefined)}>Прибрати вибране фото</button></div>}
-      <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!text.trim()&&!image&&!assetId} onClick={()=>void save()}>Додати матеріал</button>
+      <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!text.trim()&&!image&&!assetId&&!(editId&&!clearImage&&items.find(v=>v.id===editId)?.image)} onClick={()=>void save()}>{editId?'Зберегти зміни':'Додати матеріал'}</button>
       {items.filter(row=>row.sheet===sheet).map(row=><div key={row.id} className="flex items-start gap-2 rounded border p-2">
         {row.image&&<img className="h-20 w-24 object-contain" src={row.image} alt={'Фотографія до аркуша '+sheet}/>}
         <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm">{row.slot?'Блок '+row.slot+' · ':''}{row.text||'Фото'}</p><button type="button" className="rounded border px-2 py-1" onClick={()=>void remove(row.id)}>Видалити</button>
