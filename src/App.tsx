@@ -2557,8 +2557,9 @@ function StudioApp() {
           />
         )}
 
-        {currentTab === 'editor' && (<>
-          <EngineeringDocumentPanel book={book} onUpdate={handleUpdateBook} canEditLayout={!book.accessRestricted && hasPermission(currentRole,'canEditLayout')}/>
+        {currentTab === 'editor' && (
+          <div className={book.engineeringDocument?'flex-1 min-h-0 min-w-0 overflow-y-auto':'contents'}>
+          <div className={book.engineeringDocument?'flex flex-col min-w-0 shrink-0':'contents'}>
           <EditorView
             book={book}
             grabfusionCharacterId={book.id === routedBookId ? grabfusionCharacterId : undefined}
@@ -2590,7 +2591,10 @@ function StudioApp() {
               setIsQuickAiOpen(true);
             }}
           />
-        </>)}
+          </div>
+          <EngineeringDocumentPanel book={book} onUpdate={handleUpdateBook} canEditLayout={!book.accessRestricted && hasPermission(currentRole,'canEditLayout')} beforeOpenDrawing={async()=>!hasUnsavedChanges||await persistBook(book)} onOpenPdfEditor={!book.accessRestricted&&canAccessTab(currentRole,'pdf-editor')?()=>handleSelectTab('pdf-editor'):undefined}/>
+          </div>
+        )}
 
         {currentTab === 'dashboard' && (
           <DashboardView
