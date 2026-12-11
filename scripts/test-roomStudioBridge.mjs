@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+import { validateRoomNanoReferences, preserveUnmaskedPixels } from '../server/roomNanoImageEdit.ts';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
 import {createHash,timingSafeEqual,randomUUID} from 'node:crypto';
@@ -6,6 +8,7 @@ import {resolve,basename} from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+const { PNG } = createRequire(import.meta.url)('pngjs');
 const loadBridgeModule=name=>readFileSync(new URL('../server/'+name+'.ts',import.meta.url),'utf8').replace(/^import[\s\S]*?;\n/gm,'').replace(/export /g,'');
 const source=['roomPlanRecognition', 'roomGeminiImageAccess', 'constructorImageEngines', 'roomStudioBridge'].map(loadBridgeModule).join('\n');
 class ImageGenerationError extends Error {
@@ -24,6 +27,8 @@ function fixture({plan='pro',status='active',end='2099-01-01',available=true,dis
  }
  const openAiEdits = [];
  const context={Buffer,Date,console,Number,ImageGenerationError,NANO_BANANA_3_MODEL: 'gemini-nano-banana-3', NANO_BANANA_3_ENGINE: 'nano-banana-3',platformKeyFor:async()=> 'fixture-provider-key',
+  validateRoomNanoReferences, preserveUnmaskedPixels,
+  nanoBanana3TokenCost: ({input, output, image, thinking}) => (input * 1.5 + (output - image + thinking) * 7.5 + image * 30) / 1_000_000,
   TableImageError: class extends Error {},
   seedreamConfig: {}, leonardoConfig: {}, normalizeAspectRatio: value => value,
   seedreamTransportFor: () => 'ark',
@@ -361,4 +366,56 @@ test('room plan recognition denies expired, inactive, free and disabled accounts
   } finally {
     f.db.close();
   }
+});
+
+function solidPng(shade, width = 16, height = 16) {
+  const data = Buffer.alloc(width * height * 4, shade);
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  return 'data:image/png;base64,' + PNG.sync.write({ width, height, data }).toString('base64');
+}
+function pngBytes(url) {
+  return Buffer.from(url.split(',')[1], 'base64');
+}
+
+test('Nano Banana 3 editing operations quote separately and bind the source before paid work', async () => {
+  const f = fixture({ getGeminiClients: async () => [{models: {get: async () => ({})}}] });
+  try {
+    const base = solidPng(37);
+    const request = { externalBilling: true, operation: 'upscale', imageSize: '4K', references: [base], outputFormat: 'png' };
+    const response = await f.request('quote', request);
+    assert.equal(response.code, 200);
+    assert.equal(response.data.engines.length, 1);
+    const [quote] = response.data.engines;
+    assert.equal(quote.id, 'nano-banana-3');
+    assert.equal(quote.credits, 16);
+    assert.equal((await f.request('quote', {...request, imageSize: '8K'})).code, 400);
+    const id = randomUUID();
+    const render = { ...request, engine: quote.id, billingMode: 'credits', jobKey: 'room:' + id,
+      billingJobKey: 'table:' + id, quoteHash: quote.quoteHash, maxCredits: quote.credits, prompt: '' };
+    f.db.exec('CREATE TABLE credit_reservations (job_key TEXT PRIMARY KEY,user_id TEXT,amount INTEGER,status TEXT)');
+    assert.equal((await f.request('generate', render)).code, 402);
+    assert.equal((await f.request('generate', {...render, references: [solidPng(60)]})).code, 409);
+    f.db.prepare('INSERT INTO credit_reservations VALUES (?,?,?,?)').run(render.billingJobKey,'studio-owner',quote.credits,'reserved');
+    assert.equal((await f.request('generate', render)).code, 200);
+    assert.equal((await f.request('generate', render)).code, 200);
+    assert.equal(f.calls(), 1);
+    assert.equal(f.imageOptions[0].roomNanoOperation, 'upscale');
+  } finally {
+    f.db.close();
+  }
+});
+
+test('mask validation rejects gray and mismatched images and preserves original RGBA outside the mask', () => {
+  const base = solidPng(53);
+  const maskPixels = PNG.sync.read(pngBytes(solidPng(0)));
+  maskPixels.data.fill(255, 0, 4);
+  const mask = 'data:image/png;base64,' + PNG.sync.write(maskPixels).toString('base64');
+  validateRoomNanoReferences('mask-edit', [base, mask], '1K');
+  assert.throws(() => validateRoomNanoReferences('mask-edit', [base, solidPng(128)], '1K'));
+  assert.throws(() => validateRoomNanoReferences('mask-edit', [base, solidPng(255, 32, 16)], '1K'));
+  assert.throws(() => validateRoomNanoReferences('mask-edit', [base, solidPng(0)], '1K'));
+  const generated = preserveUnmaskedPixels(base, mask, pngBytes(solidPng(90)));
+  const result = PNG.sync.read(generated);
+  assert.deepEqual([...result.data.subarray(0, 4)], [90, 90, 90, 255]);
+  assert.deepEqual(result.data.subarray(4), PNG.sync.read(pngBytes(base)).data.subarray(4));
 });

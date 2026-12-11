@@ -1,3 +1,4 @@
+import type { RoomNanoOperation } from './roomNanoImageEdit';
 /**
  * Реальна генерація зображень для NOVA STUDIO.
  *
@@ -466,6 +467,7 @@ export function resolveEngine(requested?: string): ImageEngineInfo {
 }
 
 export interface GenerateImageOptions {
+  roomNanoOperation?: RoomNanoOperation;
   /**
    * Власний ключ автора для провайдера зображень (розділ «Ключі API»).
    * Стосується лише ByteDance/Seedream: Gemini працює через SDK-клієнт,
@@ -1068,7 +1070,8 @@ async function generateWithNanoBanana(
   imageSize: string,
   quality?: 'minimal' | 'medium' | 'high',
   outputFormat?: 'png' | 'jpeg',
-  referenceImageUrls?: string[]
+  referenceImageUrls?: string[],
+  operation?: RoomNanoOperation,
 ): Promise<{ buffer: Buffer; mimeType: string; tokenUsage?: ImageTokenUsage }> {
   const responseFormat: Record<string, unknown> = {
     type: 'image',
@@ -1086,10 +1089,27 @@ async function generateWithNanoBanana(
   // кожен референс. Google САМ забирає файл за URI (не потребує
   // base64), тому маршрут заздалегідь перетворює завантажені файли на
   // публічні URL, а не шле сюди сирі байти.
-  const input: unknown = referenceImageUrls?.length
+  let input: unknown = referenceImageUrls?.length
     ? [{ type: 'text', text: prompt }, ...referenceImageUrls.map((uri) => {const inline=uri.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/);return inline?{type:'image',mime_type:inline[1],data:inline[2]}:{type:'image',uri};})]
     : prompt;
 
+  if (operation) {
+    const images = referenceImageUrls!.map((uri, index) => ({
+      type: 'image',
+      mime_type: 'image/png',
+      data: uri.slice('data:image/png;base64,'.length),
+      ...(operation === 'mask-edit' && {
+        annotations: [{ type: 'image_metadata', reference_type: index === 0 ? 'base_image' : 'mask' }],
+      }),
+    }));
+    if (operation === 'upscale') {
+      input = images;
+      delete responseFormat.aspect_ratio;
+    } else {
+      input = [...images, { type: 'text', text: prompt }];
+      responseFormat.mime_type = 'image/png';
+    }
+  }
   const request: Record<string, unknown> = {
     model: engine.modelId,
     input,
@@ -1106,12 +1126,18 @@ async function generateWithNanoBanana(
   if (isNanoBanana3) {
     request.api_version = 'v1beta';
     request.store = false;
-    responseFormat.background = 'opaque';
+    if (!operation) responseFormat.background = 'opaque';
+    if (operation === 'upscale') {
+      request.response_modalities = ['image'];
+      request.generation_config = { image_config: { task: 'upscale' } };
+    } else if (operation === 'mask-edit') {
+      request.response_modalities = ['text', 'image'];
+    }
   }
   const interaction = await ai.interactions.create(request as never, isNanoBanana3 ? {
     headers: { 'Api-Revision': '2026-05-20' },
     maxRetries: 0,
-    timeout: imageSize === '8K' ? 240_000 : 120_000,
+    timeout: operation ? 300_000 : imageSize === '8K' ? 240_000 : 120_000,
   } : undefined) as {
     output_image?: { data?: string; mime_type?: string };
     usage?: GeminiInteractionUsage;
@@ -1167,7 +1193,10 @@ export async function generateImage(
   if (engine.provider === 'leonardo' && !leonardoKey) {
     throw new ImageGenerationError('no_key', humanMessage('no_key', engine.label, 'leonardo'), engine.id);
   }
-  if (!options.prompt || !options.prompt.trim()) {
+  if (options.roomNanoOperation && engine.id !== NANO_BANANA_3_ENGINE) {
+    throw new ImageGenerationError('unknown', 'Ця операція доступна для Nano Banana 3.', engine.id);
+  }
+  if (options.roomNanoOperation !== 'upscale' && !options.prompt?.trim()) {
     throw new ImageGenerationError('unknown', 'Порожній промпт для генерації зображення.', engine.id);
   }
   const refCount = options.referenceImageUrls?.length || 0;
@@ -1239,7 +1268,8 @@ export async function generateImage(
               imageSize,
               options.quality,
               options.outputFormat,
-              options.referenceImageUrls
+              options.referenceImageUrls,
+              options.roomNanoOperation,
             );
     return {
       ...generated,

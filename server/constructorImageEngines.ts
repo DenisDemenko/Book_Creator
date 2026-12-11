@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { roomGeminiImageAccess } from './aiCore';
 import { platformKeyFor } from './platformKeys';
 import { IMAGE_ENGINES, generateImage as generateRawImage, ImageGenerationError, listEngines, leonardoConfig, normalizeAspectRatio, resolveImageSize, seedreamConfig, seedreamTransportFor } from './imageGeneration';
-import { imagePriceFor, NANO_BANANA_3_ENGINE, SEEDREAM_FAL_EDIT_MODEL } from './pricing';
+import { imagePriceFor, nanoBanana3TokenCost, NANO_BANANA_3_ENGINE, SEEDREAM_FAL_EDIT_MODEL } from './pricing';
 import { creditsForConstructorMarkup, creditsForCostUsd } from './creditPricing';
 import { editOpenAiImage, TableImageError } from './tableAiGeneration';
+import { preserveUnmaskedPixels, type RoomNanoOperation } from './roomNanoImageEdit';
 
 export const DEFAULT_CONSTRUCTOR_ENGINE = 'gpt-image';
 
@@ -25,12 +26,14 @@ type ConstructorImageAccess = Awaited<ReturnType<typeof constructorImageAccess>>
 
 export function quoteConstructorImages(
   access: ConstructorImageAccess, requestedSize?: string, aspectRatio = '1:1',
-  roomOptions?: { outputFormat?: unknown; thinkingLevel?: unknown },
+  roomOptions?: { outputFormat?: unknown; thinkingLevel?: unknown; operation?: RoomNanoOperation },
 ) {
-  return access.registry.filter((engine) => roomOptions || engine.id !== NANO_BANANA_3_ENGINE).map((engine) => {
+  const operation = roomOptions?.operation;
+  return access.registry.filter((engine) => operation
+    ? engine.id === NANO_BANANA_3_ENGINE : roomOptions || engine.id !== NANO_BANANA_3_ENGINE).map((engine) => {
     const isNano = engine.id === NANO_BANANA_3_ENGINE;
-    const outputFormat = roomOptions?.outputFormat === 'png' ? 'png' as const : 'jpeg' as const;
-    const level = roomOptions?.thinkingLevel;
+    const outputFormat = operation === 'mask-edit' || roomOptions?.outputFormat === 'png' ? 'png' as const : 'jpeg' as const;
+    const level = operation === 'mask-edit' ? 'minimal' : roomOptions?.thinkingLevel;
     const thinkingLevel: 'minimal' | 'medium' | 'high' = level === 'minimal' || level === 'high' ? level : 'medium';
     const isGptEdit = engine.id === DEFAULT_CONSTRUCTOR_ENGINE;
     const viaFal = engine.provider === 'bytedance' && access.seedreamViaFal;
@@ -39,10 +42,16 @@ export function quoteConstructorImages(
     const priceSize = isGptEdit && modelId === 'gpt-image-1.5' && aspectRatio !== '1:1'
       ? '1K-rectangular' : imageSize;
     const price = imagePriceFor(engine.id, priceSize, modelId);
-    const costUsd = price?.costUsd ?? 0;
+    // Direct upscale has a fixed input charge. Mask preview uses a budgeted
+    // estimate for two input images and instruction/thinking tokens.
+    const extraCost = operation && nanoBanana3TokenCost(operation === 'upscale'
+      ? { input: 1120, output: 0, image: 0, thinking: 0 }
+      : { input: 4000, output: 512, image: 0, thinking: 512 });
+    const costUsd = (price?.costUsd ?? 0) + (extraCost || 0);
     const credits = costUsd > 0 ? (isNano ? creditsForConstructorMarkup(costUsd) : creditsForCostUsd(costUsd)) : 0;
-    const selection = isNano ? { outputFormat, thinkingLevel, credits } : {};
+    const selection = isNano ? { outputFormat, thinkingLevel, credits, ...(operation && { operation }) } : {};
     return {
+      ...(operation && { operation }),
       ...engine, modelId, imageSize, costUsd, priceKey: price?.key,
       label: viaFal ? 'Seedream (через fal.ai)' : engine.label,
       available: engine.provider === 'google' ? access.google.has(modelId) : engine.available,
@@ -92,12 +101,24 @@ export async function generateConstructorImage(
   }
   const googleClient = access.google.get(quote.modelId);
   try {
-    return await generateRawImage(googleClient ?? null, {
+    const result = await generateRawImage(googleClient ?? null, {
+      roomNanoOperation: quote.operation,
       outputFormat: quote.outputFormat, quality: quote.thinkingLevel,
       prompt, engine: quote.id, imageSize: quote.imageSize, aspectRatio, negativePrompt,
       referenceImageUrls: references,
       apiKeyOverride: quote.provider === 'bytedance' ? access.seedream : access.leonardo,
     });
+    if (quote.operation === 'mask-edit') {
+      try {
+        result.buffer = preserveUnmaskedPixels(references[0], references[1], result.buffer);
+        result.mimeType = 'image/png';
+      } catch (cause) {
+        const error = new ImageGenerationError('unknown', (cause as Error).message, quote.id, cause);
+        error.tokenUsage = result.tokenUsage;
+        throw error;
+      }
+    }
+    return result;
   } catch (error) {
     if (googleClient && error instanceof ImageGenerationError && error.kind === 'no_key')
       roomGeminiImageAccess.reject(googleClient, quote.modelId);
