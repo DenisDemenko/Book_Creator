@@ -9,7 +9,7 @@ type Props = { basePdf: Blob | null; basePages: number | null; ready: boolean; i
 const button='rounded-lg border border-slate-600 px-3 py-2 font-medium disabled:opacity-40';
 
 /** PDF.js canvas avoids the limited embedded PDF viewer on iPhone. */
-function DrawingSheetPreview({entry}:{entry:Entry}) {
+export function DrawingSheetPreview({entry}:{entry:Pick<Entry,'bytes'|'pages'>}) {
   const [sheet,setSheet]=useState(1),[pending,setPending]=useState(true),[failed,setFailed]=useState(false);
   const canvas=useRef<HTMLCanvasElement>(null);
   const documentTask=useRef<Promise<import('pdfjs-dist').PDFDocumentProxy>|null>(null);
