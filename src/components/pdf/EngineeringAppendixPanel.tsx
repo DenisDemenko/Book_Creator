@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { detectBookDrawingSlots, type SheetSlots } from '../../utils/drawingSlots';
+import { detectBookDrawingSlots, type SheetSlots, type SlotPage } from '../../utils/drawingSlots';
 import { DrawingMaterialsPanel } from './DrawingMaterialsPanel';
 import { drawingDigest, drawingMaterialsApi, type SheetMaterial } from '../../utils/drawingMaterials';
 import { inspectEngineeringAppendix, mergeEngineeringAppendices, MAX_APPENDICES, MAX_APPENDIX_BYTES, MAX_APPENDIX_TOTAL, type DrawingAppendix, type AppendixInfo, type AppendixRange } from '../../utils/engineeringAppendices';
@@ -9,7 +9,7 @@ type Props = { basePdf: Blob | null; basePages: number | null; ready: boolean; i
 const button='rounded-lg border border-slate-600 px-3 py-2 font-medium disabled:opacity-40';
 
 /** PDF.js canvas avoids the limited embedded PDF viewer on iPhone. */
-export function DrawingSheetPreview({entry}:{entry:Pick<Entry,'bytes'|'pages'>}) {
+export function DrawingSheetPreview({entry,slotPlan,pageSizes,materials,onSelectSlot,onSheetChange,activeSlot}:{entry:Pick<Entry,'bytes'|'pages'>;slotPlan?:readonly SheetSlots[];pageSizes?:readonly SlotPage[];materials?:readonly SheetMaterial[];onSelectSlot?:(sheet:number,slot:number)=>void;onSheetChange?:(sheet:number)=>void;activeSlot?:{sheet:number;slot:number}}) {
   const [sheet,setSheet]=useState(1),[pending,setPending]=useState(true),[failed,setFailed]=useState(false);
   const canvas=useRef<HTMLCanvasElement>(null);
   const documentTask=useRef<Promise<import('pdfjs-dist').PDFDocumentProxy>|null>(null);
@@ -51,15 +51,27 @@ export function DrawingSheetPreview({entry}:{entry:Pick<Entry,'bytes'|'pages'>})
     })().catch(()=>{if(active){setFailed(true);setPending(false);}});
     return ()=>{active=false;cancel?.();};
   },[entry.bytes,sheet]);
+  const sheetSize=pageSizes?.[sheet-1];
+  const slots=slotPlan?.find(p=>p.sheet===sheet)?.slots??[];
   return <div className="w-full space-y-2 rounded-lg border border-slate-600 bg-slate-950 p-2" aria-label="Перегляд оригінальних аркушів">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <button type="button" className={button+' min-h-11'} disabled={sheet<=1} onClick={()=>setSheet(n=>Math.max(1,n-1))}>Попередній</button>
+      <button type="button" className={button+' min-h-11'} disabled={sheet<=1} onClick={()=>{const n=Math.max(1,sheet-1);setSheet(n);onSheetChange?.(n);}}>Попередній</button>
       <span className="text-sm" aria-live="polite">Аркуш {sheet} з {entry.pages}</span>
-      <button type="button" className={button+' min-h-11'} disabled={sheet>=entry.pages} onClick={()=>setSheet(n=>Math.min(entry.pages,n+1))}>Наступний</button>
+      <button type="button" className={button+' min-h-11'} disabled={sheet>=entry.pages} onClick={()=>{const n=Math.min(entry.pages,sheet+1);setSheet(n);onSheetChange?.(n);}}>Наступний</button>
     </div>
     {pending&&<p role="status" className="text-sm">Завантажуємо аркуш…</p>}
     {failed&&<p role="alert" className="text-sm text-amber-200">Перегляд недоступний у цьому браузері. Натисніть «Зберегти оригінал PDF».</p>}
-    <canvas ref={canvas} role="img" aria-label={'Креслення, аркуш '+sheet} hidden={pending||failed} className="mx-auto h-auto max-w-full bg-white"/>
+    <div className="relative mx-auto w-fit max-w-full" hidden={pending||failed}>
+     <canvas ref={canvas} role="img" aria-label={'Креслення, аркуш '+sheet} className="block h-auto max-w-full bg-white"/>
+     {sheetSize&&sheetSize.rotation===0&&onSelectSlot&&slots.map(s=>{
+      const m=materials?.find(v=>v.sheet===sheet&&v.slot===s.number);
+      const active=activeSlot?.sheet===sheet&&activeSlot.slot===s.number;
+      return <button key={s.number} type="button" aria-label={'Редагувати синій блок '+s.number+' аркуша '+sheet} aria-pressed={active} onClick={()=>onSelectSlot(sheet,s.number)} className={'absolute flex flex-col items-center justify-center overflow-hidden border-2 text-xs text-slate-900 '+(active?'border-blue-700 bg-blue-100/90':'border-blue-500 bg-blue-50/60 hover:bg-blue-100')} style={{left:(s.x/sheetSize.width*100)+'%',top:((sheetSize.height-s.y-s.height)/sheetSize.height*100)+'%',width:(s.width/sheetSize.width*100)+'%',height:(s.height/sheetSize.height*100)+'%'}}>
+       {m?.image&&<img src={m.image} alt="" className="min-h-0 max-h-[70%] max-w-full object-contain"/>}
+       <span className="max-w-full overflow-hidden whitespace-pre-wrap break-words px-1">{m?.text||(!m?.image?'＋ Фото / текст':'')}</span>
+      </button>;
+     })}
+    </div>
   </div>;
 }
 
