@@ -5,7 +5,7 @@ import {base64ToBytes,stageEngineering} from '../utils/engineeringHandoff';
 import {inspectEngineeringAppendix} from '../utils/engineeringAppendices';
 import {DrawingSheetPreview} from './pdf/EngineeringAppendixPanel';
 function download(blob:Blob,name:string){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);}
-export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfEditor}:{book:Book;onUpdate:(b:Book)=>void;canEditLayout:boolean;onOpenPdfEditor?:()=>void}){
+export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfEditor,beforeOpenDrawing}:{book:Book;onUpdate:(b:Book)=>void;canEditLayout:boolean;onOpenPdfEditor?:()=>void;beforeOpenDrawing?:()=>Promise<boolean>}){
  const data=book.engineeringDocument;
  const [preview,setPreview]=useState<{source:string;bytes:Uint8Array;pages:number}|null>(null);
  const [previewError,setPreviewError]=useState('');
@@ -20,7 +20,7 @@ export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfE
  async function openDrawing(){
   if(!data||opening)return;
   setOpening(true);setOpenError('');
-  try{const id=await stageEngineering(JSON.stringify(data));window.location.assign('/constructors/dstu-drawing?drawingProject='+encodeURIComponent(id));}
+  try{if(beforeOpenDrawing&&!(await beforeOpenDrawing()))throw Error('Спочатку збережіть книгу. Незбережені зміни не буде втрачено.');const id=await stageEngineering(JSON.stringify(data));window.location.assign('/constructors/dstu-drawing?drawingProject='+encodeURIComponent(id));}
   catch(e){setOpenError(e instanceof Error?e.message:String(e));setOpening(false);}
  }
  return <aside className="m-3 rounded-xl border border-cyan-700 bg-slate-900 p-3 text-sm text-slate-100">
