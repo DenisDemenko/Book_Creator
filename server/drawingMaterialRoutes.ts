@@ -104,7 +104,7 @@ function registerSheetRoutes(app:Express,base:string,auth:RequestHandler){
     exactRevision(req.query.digest,t.digest);
     return res.json({materials:await records(t.bookId,t.digest)});
   }));
-  app.post(base+'/:bookId/materials',auth,wrap(async(req,res)=>{
+  const writeMaterial=wrap(async(req,res)=>{
     const result=await withBookSnapshot(String(req.params.bookId),async(book)=>{
       const t=await sheetSet(book,owner(req));
       exactRevision(req.body?.digest,t.digest);
@@ -113,9 +113,13 @@ function registerSheetRoutes(app:Express,base:string,auth:RequestHandler){
       const input=req.body?.text;
       if(input!==undefined&&(typeof input!=='string'||[...input].length>1200))throw new Rejected(400,'Текст має містити не більше 1200 символів.');
       const text=(typeof input==='string'?input:'').trim();
+      const existing=await records(t.bookId,t.digest);
+      const editId=req.params.id;
+      const previous=editId?existing.find(m=>m.id===editId):undefined;
+      if(editId&&!previous)throw new Rejected(404,'Матеріал не знайдено.');
       const assetId=req.body?.assetId;
       if(assetId!==undefined&&req.body?.image)throw new Rejected(400,'Виберіть одне джерело фото.');
-      const image=assetId!==undefined?await fromMedia(assetId,owner(req)):parsePhoto(req.body?.image);
+      const image=assetId!==undefined?await fromMedia(assetId,owner(req)):req.body?.image?parsePhoto(req.body.image):req.body?.clearImage===true?undefined:previous?.image;
       const slot=req.body?.slot;
       if(slot!==undefined){
         if(Array.from(text).length>260)throw new Rejected(400,"Скоротіть підпис для синього блока до 260 символів.");
@@ -124,16 +128,16 @@ function registerSheetRoutes(app:Express,base:string,auth:RequestHandler){
       }
       if(!text&&!image)throw new Rejected(400,'Додайте фото або текст.');
       const root=dir(t.bookId,t.digest);
-      const existing=await records(t.bookId,t.digest);
-      if(slot!==undefined&&existing.some(m=>m.sheet===sheet&&m.slot===slot))throw new Rejected(409,'Блок уже зайнятий.');
-      if(existing.length>=MAX_COUNT)throw new Rejected(413,'Досягнуто ліміт: 32 матеріали на комплект.');
-      const item:Material={id:randomUUID(),sheet,text,...(slot!==undefined?{slot}:{}),...(image?{image}:{}),createdAt:new Date().toISOString()};
+      if(slot!==undefined&&existing.some(m=>m.id!==editId&&m.sheet===sheet&&m.slot===slot))throw new Rejected(409,'Блок уже зайнятий.');
+      if(!previous&&existing.length>=MAX_COUNT)throw new Rejected(413,'Досягнуто ліміт: 32 матеріали на комплект.');
+      const item:Material={id:previous?.id??randomUUID(),sheet,text,...(slot!==undefined?{slot}:{}),...(image?{image}:{}),createdAt:previous?.createdAt??new Date().toISOString()};
       const encoded=JSON.stringify(item);
       let bytes=Buffer.byteLength(encoded,'utf8');
       const editions=(await fs.readdir(drawingMaterialRoot(t.bookId)).catch(missingDir)).filter(e=>REV.test(e));
       for(const edition of editions){
         const folder=dir(t.bookId,edition);
         for(const f of (await fs.readdir(folder)).filter(materialFilename)){
+          if(edition===t.digest&&previous&&f===previous.id+'.json')continue;
           bytes+=(await fs.stat(path.join(folder,f))).size;
           if(bytes>MAX_BOOK_BYTES)throw new Rejected(413,'Досягнуто ліміт: 24 МіБ матеріалів на книгу.');
         }
@@ -144,8 +148,10 @@ function registerSheetRoutes(app:Express,base:string,auth:RequestHandler){
       finally{await fs.rm(temp,{force:true}).catch(()=>undefined);}
       return {id:item.id,sheet:item.sheet};
     });
-    return res.status(201).json(result);
-  }));
+    return res.status(req.params.id?200:201).json(result);
+  });
+  app.post(base+'/:bookId/materials',auth,writeMaterial);
+  app.put(base+'/:bookId/materials/:id',auth,writeMaterial);
   app.delete(base+'/:bookId/materials/:id',auth,wrap(async(req,res)=>{
     await withBookSnapshot(String(req.params.bookId),async(book)=>{
       const t=await sheetSet(book,owner(req));
@@ -170,7 +176,12 @@ export function registerDrawingMaterialBookRoutes(app:Express){
       const t=await sheetSet(book,owner(req));
       exactRevision(req.body?.digest,t.digest);
       const next=await safePlan(req.body?.plan,t.bytes), old=await storedSlots(t.bookId,t.digest);
-      if(old.length&&JSON.stringify(old)!==JSON.stringify(next))throw new Rejected(409,'Вільні місця цього комплекту вже зафіксовані.');
+      if(old.length&&JSON.stringify(old)!==JSON.stringify(next)){
+        if(req.body?.resize!==true||JSON.stringify(req.body?.previousPlan)!==JSON.stringify(old))throw new Rejected(409,'Блоки змінилися. Оновіть аркуш перед редагуванням.');
+        const declared=await declaredDrawingSlots(t.bytes);
+        const contained=(a:{x:number;y:number;width:number;height:number},b:{x:number;y:number;width:number;height:number})=>a.x>=b.x-.001&&a.y>=b.y-.001&&a.x+a.width<=b.x+b.width+.001&&a.y+a.height<=b.y+b.height+.001;
+        if(next.length!==old.length||old.some(p=>{const n=next.find(v=>v.sheet===p.sheet);return !n||n.slots.length!==p.slots.length||p.slots.some(s=>{const v=n.slots.find(k=>k.number===s.number);const envelope=declared[p.sheet-1]?.slots.find(d=>d.number===s.number&&contained(s,d))??s;return !v||!contained(v,envelope);});}))throw new Rejected(400,'Змінюйте розмір лише всередині початкового перевіреного блока.');
+      }
       const root=dir(t.bookId,t.digest);
       await fs.mkdir(root,{recursive:true,mode:0o700});
       const target=path.join(root,'slots.json'),tmp=target+'.'+randomUUID()+'.tmp';
