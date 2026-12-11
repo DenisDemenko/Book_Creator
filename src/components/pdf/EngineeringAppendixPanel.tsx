@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { detectBookDrawingSlots, type SheetSlots, type SlotPage } from '../../utils/drawingSlots';
+import { detectBookDrawingSlots, type SheetSlots, type SlotPage, type PhotoSlot } from '../../utils/drawingSlots';
 import { DrawingMaterialsPanel } from './DrawingMaterialsPanel';
 import { drawingDigest, drawingMaterialsApi, type SheetMaterial } from '../../utils/drawingMaterials';
 import { inspectEngineeringAppendix, mergeEngineeringAppendices, MAX_APPENDICES, MAX_APPENDIX_BYTES, MAX_APPENDIX_TOTAL, type DrawingAppendix, type AppendixInfo, type AppendixRange } from '../../utils/engineeringAppendices';
@@ -9,9 +9,11 @@ type Props = { basePdf: Blob | null; basePages: number | null; ready: boolean; i
 const button='rounded-lg border border-slate-600 px-3 py-2 font-medium disabled:opacity-40';
 
 /** PDF.js canvas avoids the limited embedded PDF viewer on iPhone. */
-export function DrawingSheetPreview({entry,slotPlan,pageSizes,materials,onSelectSlot,onSheetChange,activeSlot}:{entry:Pick<Entry,'bytes'|'pages'>;slotPlan?:readonly SheetSlots[];pageSizes?:readonly SlotPage[];materials?:readonly SheetMaterial[];onSelectSlot?:(sheet:number,slot:number)=>void;onSheetChange?:(sheet:number)=>void;activeSlot?:{sheet:number;slot:number}}) {
+export function DrawingSheetPreview({entry,slotPlan,pageSizes,materials,onSelectSlot,onSheetChange,activeSlot,onMoveSlot,movePending=false}:{entry:Pick<Entry,'bytes'|'pages'>;slotPlan?:readonly SheetSlots[];pageSizes?:readonly SlotPage[];materials?:readonly SheetMaterial[];onSelectSlot?:(sheet:number,slot:number)=>void;onSheetChange?:(sheet:number)=>void;activeSlot?:{sheet:number;slot:number};onMoveSlot?:(sheet:number,slot:PhotoSlot)=>void;movePending?:boolean}) {
   const [sheet,setSheet]=useState(1),[pending,setPending]=useState(true),[failed,setFailed]=useState(false);
   const canvas=useRef<HTMLCanvasElement>(null);
+  const drag=useRef<{id:number;startX:number;startY:number;slot:PhotoSlot;dx:number;dy:number;sheet:number}|null>(null);
+  const [moving,setMoving]=useState<{number:number;dx:number;dy:number}|null>(null);
   const documentTask=useRef<Promise<import('pdfjs-dist').PDFDocumentProxy>|null>(null);
   useEffect(()=>{
     let active=true, destroy:(()=>Promise<void>)|undefined;
@@ -66,7 +68,19 @@ export function DrawingSheetPreview({entry,slotPlan,pageSizes,materials,onSelect
      {sheetSize&&sheetSize.rotation===0&&onSelectSlot&&slots.map(s=>{
       const m=materials?.find(v=>v.sheet===sheet&&v.slot===s.number);
       const active=activeSlot?.sheet===sheet&&activeSlot.slot===s.number;
-      return <button key={s.number} type="button" aria-label={'Редагувати синій блок '+s.number+' аркуша '+sheet} aria-pressed={active} onClick={()=>onSelectSlot(sheet,s.number)} className={'absolute flex flex-col items-center justify-center overflow-hidden border-2 text-xs text-slate-900 '+(active?'border-blue-700 bg-blue-100/90':'border-blue-500 bg-blue-50/60 hover:bg-blue-100')} style={{left:(s.x/sheetSize.width*100)+'%',top:((sheetSize.height-s.y-s.height)/sheetSize.height*100)+'%',width:(s.width/sheetSize.width*100)+'%',height:(s.height/sheetSize.height*100)+'%'}}>
+      return <button key={s.number} type="button" aria-label={'Редагувати синій блок '+s.number+' аркуша '+sheet} aria-pressed={active} onClick={e=>{if(e.detail===0||!onMoveSlot)onSelectSlot(sheet,s.number);}} onPointerDown={e=>{
+       if(!onMoveSlot||movePending||e.button!==0)return;
+       drag.current={id:e.pointerId,startX:e.clientX,startY:e.clientY,slot:s,dx:0,dy:0,sheet};e.currentTarget.setPointerCapture(e.pointerId);
+      }} onPointerMove={e=>{
+       const d=drag.current,rect=canvas.current?.getBoundingClientRect();if(!d||d.id!==e.pointerId||!rect?.width||!rect.height)return;
+       d.dx=e.clientX-d.startX;d.dy=e.clientY-d.startY;
+       if(Math.hypot(d.dx,d.dy)>4)setMoving({number:s.number,dx:d.dx,dy:d.dy});
+      }} onPointerUp={e=>{
+       const d=drag.current;if(!d||d.id!==e.pointerId)return;drag.current=null;setMoving(null);
+       const rect=canvas.current?.getBoundingClientRect();
+       if(Math.hypot(d.dx,d.dy)<=4){onSelectSlot(sheet,s.number);return;}
+       if(rect?.width&&rect.height&&onMoveSlot)onMoveSlot(d.sheet,{...d.slot,x:d.slot.x+d.dx/rect.width*sheetSize.width,y:d.slot.y-d.dy/rect.height*sheetSize.height});
+      }} onPointerCancel={()=>{drag.current=null;setMoving(null);}} className={'absolute flex flex-col items-center justify-center overflow-hidden border-2 text-xs text-slate-900 '+(onMoveSlot?'cursor-move touch-none ':'')++(active?'border-blue-700 bg-blue-100/90':'border-blue-500 bg-blue-50/60 hover:bg-blue-100')} style={{left:(s.x/sheetSize.width*100)+'%',top:((sheetSize.height-s.y-s.height)/sheetSize.height*100)+'%',width:(s.width/sheetSize.width*100)+'%',height:(s.height/sheetSize.height*100)+'%',transform:moving?.number===s.number?'translate('+moving.dx+'px,'+moving.dy+'px)':undefined,zIndex:moving?.number===s.number?3:undefined}}>
        {m?.image&&<img src={m.image} alt="" className="min-h-0 max-h-[70%] max-w-full object-contain"/>}
        <span className="max-w-full overflow-hidden whitespace-pre-wrap break-words px-1">{m?.text||(!m?.image?'＋ Фото / текст':'')}</span>
       </button>;
