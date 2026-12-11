@@ -47,3 +47,15 @@ const resizedExport=await mergeEngineeringAppendices(base,[{name:'fixture',bytes
 assert.equal(resizedExport.totalPages,2);
 assert.deepEqual((await PDFDocument.load(resizedExport.bytes)).getPage(1).getSize(),source.getSize());
 console.log('Resized drawing field: blank-area verification, collision rejection and original scale preservation verified.');
+
+const moved={...envelope,x:650,y:150};
+assert.deepEqual(checkSlots([moved],page),[moved]);
+assert.deepEqual(findPhotoSlots(clean,842,595,page,[envelope],[moved]),[moved]);
+const obstructed=clean.slice();obstructed[((595-200)*842+700)*4]=0;
+assert.deepEqual(findPhotoSlots(obstructed,842,595,page,[envelope],[moved]),[]);
+assert.throws(()=>checkSlots([{...moved,x:800}],page));
+assert.throws(()=>checkSlots([moved,{...moved,number:2}],page));
+const movedExport=await mergeEngineeringAppendices(base,[{name:'fixture',bytes,materials:[material],photoSlots:[{sheet:1,slots:[moved]}]}],font);
+assert.equal(movedExport.totalPages,2);
+assert.deepEqual((await PDFDocument.load(movedExport.bytes)).getPage(1).getSize(),source.getSize());
+console.log('Moved slot: blank area, overlap, page bounds and vector sheet size regression.');
