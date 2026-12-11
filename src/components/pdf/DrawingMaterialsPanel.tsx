@@ -9,8 +9,8 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
   const [editId,setEditId]=useState<string>(),[clearImage,setClearImage]=useState(false);
   const [resizeWidth,setResizeWidth]=useState(''),[resizeHeight,setResizeHeight]=useState('');
   const [error,setError]=useState(''),[status,setStatus]=useState(''),[refresh,setRefresh]=useState(0);
-  const initialLoad=useRef(true),selectedKey=useRef('');
-  useEffect(()=>{initialLoad.current=true;selectedKey.current='';},[bookId,bytes]);
+  const initialLoad=useRef(true),selectedKey=useRef<{sheet:number;slot?:number}|null>(null);
+  useEffect(()=>{initialLoad.current=true;selectedKey.current=null;},[bookId,bytes]);
   useEffect(()=>{
     let active=true;
     const controller=new AbortController();
@@ -51,9 +51,8 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
   },[]);
   useEffect(()=>{
     if(!selection||!target)return;
-    const key=bookId+':'+selection.sheet+':'+(selection.slot??'');
-    if(selectedKey.current===key)return;
-    selectedKey.current=key;
+    if(selectedKey.current===selection)return;
+    selectedKey.current=selection;
     setSheet(selection.sheet);setSlot(selection.slot);
     const m=items.find(v=>v.sheet===selection.sheet&&v.slot===selection.slot&&selection.slot!==undefined);
     setEditId(m?.id);setText(m?.text??'');setImage(undefined);setAssetId('');setClearImage(false);
@@ -93,7 +92,7 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
     finally{setBusy(false);}
   }
   async function configureBlocks(enabled:boolean){
-    if(!enabled){onBlocks(false);setSlot(undefined);setEditId(undefined);setText('');setImage(undefined);setAssetId('');setClearImage(false);selectedKey.current='';return;}
+    if(!enabled){onBlocks(false);setSlot(undefined);setEditId(undefined);setText('');setImage(undefined);setAssetId('');setClearImage(false);selectedKey.current=null;return;}
     if(!target||busy||locked)return;
     if(target.sheets.some(row=>row.slots?.length)){onBlocks(true);return;}
     setBusy(true);setError('');
@@ -114,7 +113,7 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
   return <fieldset disabled={busy||locked} className="space-y-2 rounded-lg border border-slate-700 p-3">
     <legend className="px-1 font-medium">Фото й текст до аркуша креслення</legend>
     <p className="text-xs text-slate-300">Матеріал можна розмістити у вільному синьому блоці або окремою сторінкою. У Grab Fusion виберіть цю саму збережену книгу, аркуш і блок.</p>
-    <button type="button" className="rounded border px-2 py-1" onClick={()=>{selectedKey.current='';setRefresh(v=>v+1);}}>Оновити матеріали з Grab Fusion</button>
+    <button type="button" className="rounded border px-2 py-1" onClick={()=>{selectedKey.current=null;setRefresh(v=>v+1);}}>Оновити матеріали з Grab Fusion</button>
     {target&&<>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={withBlocks} onChange={e=>void configureBlocks(e.target.checked)}/>Експорт із синіми блоками на вільному місці</label>
       <p className="text-xs text-slate-400">Без галочки матеріали підуть після аркушів. Позначки, уже намальовані у вихідному PDF, не стираються.</p>
