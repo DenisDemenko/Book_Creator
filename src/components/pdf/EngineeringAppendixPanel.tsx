@@ -80,8 +80,8 @@ export function DrawingSheetPreview({entry,slotPlan,pageSizes,materials,onSelect
        const rect=canvas.current?.getBoundingClientRect();
        if(Math.hypot(d.dx,d.dy)<=4){onSelectSlot(sheet,s.number);return;}
        if(rect?.width&&rect.height&&onMoveSlot)onMoveSlot(d.sheet,{...d.slot,x:d.slot.x+d.dx/rect.width*sheetSize.width,y:d.slot.y-d.dy/rect.height*sheetSize.height});
-      }} onPointerCancel={()=>{drag.current=null;setMoving(null);}} className={'absolute flex flex-col items-center justify-center overflow-hidden border-2 text-xs text-slate-900 '+(onMoveSlot?'cursor-move touch-none ':'')++(active?'border-blue-700 bg-blue-100/90':'border-blue-500 bg-blue-50/60 hover:bg-blue-100')} style={{left:(s.x/sheetSize.width*100)+'%',top:((sheetSize.height-s.y-s.height)/sheetSize.height*100)+'%',width:(s.width/sheetSize.width*100)+'%',height:(s.height/sheetSize.height*100)+'%',transform:moving?.number===s.number?'translate('+moving.dx+'px,'+moving.dy+'px)':undefined,zIndex:moving?.number===s.number?3:undefined}}>
-       {m?.image&&<img src={m.image} alt="" className="min-h-0 max-h-[70%] max-w-full object-contain"/>}
+      }} onPointerCancel={()=>{drag.current=null;setMoving(null);}} className={'absolute flex flex-col items-center justify-center overflow-hidden border-2 text-xs text-slate-900 '+(onMoveSlot?'cursor-move touch-none ':'')+(active?'border-blue-700 bg-blue-100/90':'border-blue-500 bg-blue-50/60 hover:bg-blue-100')} style={{left:(s.x/sheetSize.width*100)+'%',top:((sheetSize.height-s.y-s.height)/sheetSize.height*100)+'%',width:(s.width/sheetSize.width*100)+'%',height:(s.height/sheetSize.height*100)+'%',transform:moving?.number===s.number?'translate('+moving.dx+'px,'+moving.dy+'px)':undefined,zIndex:moving?.number===s.number?3:undefined}}>
+       {m?.image&&<img draggable={false} src={m.image} alt="" className="min-h-0 max-h-[70%] max-w-full object-contain"/>}
        <span className="max-w-full overflow-hidden whitespace-pre-wrap break-words px-1">{m?.text||(!m?.image?'＋ Фото / текст':'')}</span>
       </button>;
      })}
