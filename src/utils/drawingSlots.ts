@@ -49,8 +49,8 @@ export function findPhotoSlots(pixels:Uint8ClampedArray,pw:number,ph:number,page
   return b>l&&t>z&&integral[t*stride+b]-integral[z*stride+b]-integral[t*stride+l]+integral[z*stride+l]===0;
  };
  if(verifying){
-  const same=(a:PhotoSlot,b:PhotoSlot)=>['x','y','width','height'].every(k=>Math.abs(a[k as keyof PhotoSlot]-b[k as keyof PhotoSlot])<.001);
-  return verifying.filter(r=>blank(r,declared.some(d=>same(r,d))?-3:8));
+  const contained=(a:PhotoSlot,b:PhotoSlot)=>a.x>=b.x-.001&&a.y>=b.y-.001&&a.x+a.width<=b.x+b.width+.001&&a.y+a.height<=b.y+b.height+.001;
+  return verifying.filter(r=>{const envelope=declared.find(d=>contained(r,d));return envelope?blank(envelope,-3)&&blank(r,-3):blank(r,8);});
  }
  // Existing blue outlines can be ignored only at the edge of the declared box.
  if(declared.length){
