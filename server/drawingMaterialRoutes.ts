@@ -177,10 +177,10 @@ export function registerDrawingMaterialBookRoutes(app:Express){
       exactRevision(req.body?.digest,t.digest);
       const next=await safePlan(req.body?.plan,t.bytes), old=await storedSlots(t.bookId,t.digest);
       if(old.length&&JSON.stringify(old)!==JSON.stringify(next)){
-        if(req.body?.resize!==true||JSON.stringify(req.body?.previousPlan)!==JSON.stringify(old))throw new Rejected(409,'Блоки змінилися. Оновіть аркуш перед редагуванням.');
+        if((req.body?.resize!==true&&req.body?.move!==true)||JSON.stringify(req.body?.previousPlan)!==JSON.stringify(old))throw new Rejected(409,'Блоки змінилися. Оновіть аркуш перед редагуванням.');
         const declared=await declaredDrawingSlots(t.bytes);
         const contained=(a:{x:number;y:number;width:number;height:number},b:{x:number;y:number;width:number;height:number})=>a.x>=b.x-.001&&a.y>=b.y-.001&&a.x+a.width<=b.x+b.width+.001&&a.y+a.height<=b.y+b.height+.001;
-        if(next.length!==old.length||old.some(p=>{const n=next.find(v=>v.sheet===p.sheet);return !n||n.slots.length!==p.slots.length||p.slots.some(s=>{const v=n.slots.find(k=>k.number===s.number);const envelope=declared[p.sheet-1]?.slots.find(d=>d.number===s.number&&contained(s,d))??s;return !v||!contained(v,envelope);});}))throw new Rejected(400,'Змінюйте розмір лише всередині початкового перевіреного блока.');
+        if(next.length!==old.length||old.some(p=>{const n=next.find(v=>v.sheet===p.sheet);return !n||n.slots.length!==p.slots.length||p.slots.some(s=>{const v=n.slots.find(k=>k.number===s.number);const envelope=declared[p.sheet-1]?.slots.find(d=>d.number===s.number&&contained(s,d))??s;return !v||(req.body?.move===true?(Math.abs(v.width-s.width)>.001||Math.abs(v.height-s.height)>.001):!contained(v,envelope));});}))throw new Rejected(400,'Збережіть кількість блоків та допустимі розміри. Переміщення не змінює ширину й висоту.');
       }
       const root=dir(t.bookId,t.digest);
       await fs.mkdir(root,{recursive:true,mode:0o700});
