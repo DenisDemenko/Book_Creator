@@ -18,3 +18,25 @@ for(const c of BOOK_DESIGN_THEME_CARDS)assert.ok(BOOK_DESIGN_THEMES[c.id]);
 const combined=await mergeEngineeringAppendices(bytes,[{name:'drawing.pdf',bytes:base64ToBytes(parseEngineering(json).pdfBase64)}]);assert.equal(combined.totalPages,2);assert.equal(combined.ranges[0].first,2);
 await assert.rejects(()=>importEngineeringDocument(new Blob(['{}']),'writer'));
 console.log('Engineering import, editable text, native project retention, both templates, catalog and vector append: PASS');
+
+const instruction='Технологічна інструкція\n\n1. Підготувати заготовку.\n2. Контроль Ø12 мм.\nНе для виробництва.';
+const withInstruction=encodeEngineering(project,bytes,instruction);
+const reopened=await importEngineeringDocument(new Blob([withInstruction]),'writer');
+assert.equal(reopened.chapters[0].sections[0].content,instruction);
+assert.equal(reopened.engineeringDocument?.instructionText,instruction);
+assert.deepEqual(base64ToBytes(reopened.engineeringDocument!.pdfBase64),bytes);
+assert.equal((await PDFDocument.load(base64ToBytes(reopened.engineeringDocument!.pdfBase64))).getPageCount(),1);
+assert.equal(parseEngineering(json).instructionText,undefined);
+assert.throws(()=>parseEngineering(JSON.stringify({...JSON.parse(withInstruction),instructionText:123})));
+assert.throws(()=>parseEngineering(JSON.stringify({...JSON.parse(withInstruction),instructionText:'\u0000'})));
+if(process.env.ENGINEERING_FIXTURE){
+ const fixture=await readFile(process.env.ENGINEERING_FIXTURE,'utf8'),bundle=parseEngineering(fixture);
+ assert.ok(bundle.instructionText);
+ const book=await importEngineeringDocument(new Blob([fixture]),'writer');
+ assert.equal(book.engineeringDocument?.instructionText,bundle.instructionText);
+ assert.equal(book.engineeringDocument?.pdfBase64,bundle.pdfBase64);
+ assert.equal(book.engineeringDocument?.project,bundle.project);
+ assert.equal(book.chapters[0].sections[0].content,bundle.instructionText.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'));
+ console.log('Real engineering fixture: PASS');
+}
+console.log('Editable instruction and original PDF roundtrip: PASS');
