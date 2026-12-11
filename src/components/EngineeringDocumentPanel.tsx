@@ -29,14 +29,15 @@ export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfE
  async function moveSlot(sheet:number,slot:PhotoSlot){
   if(!preview||!materialsReady||moveLock.current||!canEditLayout||book.accessRestricted)return;
   moveLock.current=true;setMovePending(true);setMoveError('');
+  const previousPlan=slotPlan;
   try{
-   const previousPlan=slotPlan;
    const plan=previousPlan.map(p=>p.sheet!==sheet?p:{...p,slots:p.slots.map(s=>s.number===slot.number?slot:s)});
+   setSlotPlan(plan);
    await detectBookDrawingSlots(preview.bytes,undefined,plan);
    const digest=await drawingDigest(preview.bytes);
    const saved=await drawingMaterialsApi<{plan:SheetSlots[]}>(book.id,'/slots',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest,plan,previousPlan,move:true})});
    setSlotPlan(saved.plan);setPlanRevision(n=>n+1);
-  }catch(e){setMoveError(e instanceof Error?e.message:String(e));}
+  }catch(e){setSlotPlan(previousPlan);setMoveError('Позицію не збережено: '+(e instanceof Error?e.message:String(e)));}
   finally{moveLock.current=false;setMovePending(false);}
  }
  async function openDrawing(){
