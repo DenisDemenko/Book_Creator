@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { detectBookDrawingSlots, type SheetSlots, type SlotPage, type PhotoSlot } from '../../utils/drawingSlots';
+import { detectBookDrawingSlots, type SheetSlots, type SlotPage, type PhotoSlot, declaredDrawingSlots } from '../../utils/drawingSlots';
 import { DrawingMaterialsPanel } from './DrawingMaterialsPanel';
 import { drawingDigest, drawingMaterialsApi, type SheetMaterial } from '../../utils/drawingMaterials';
 import { inspectEngineeringAppendix, mergeEngineeringAppendices, MAX_APPENDICES, MAX_APPENDIX_BYTES, MAX_APPENDIX_TOTAL, type DrawingAppendix, type AppendixInfo, type AppendixRange } from '../../utils/engineeringAppendices';
@@ -49,6 +49,25 @@ export function DrawingSheetPreview({entry,slotPlan,pageSizes,materials,onSelect
       target.width=buffer.width;target.height=buffer.height;
       const ctx=target.getContext('2d');if(!ctx)throw Error('Canvas unavailable');
       ctx.drawImage(buffer,0,0);
+      if(onSelectSlot){
+       // Erase only the original blue outline pixels, not underlying drawing ink.
+       const known=(await declaredDrawingSlots(entry.bytes))[sheet-1];
+       if(!active)return;
+       if(known&&known.page.rotation===0&&known.slots.length){
+        const sx=target.width/known.page.width,sy=target.height/known.page.height;
+        for(const s of known.slots){
+         const x=Math.max(0,Math.floor(s.x*sx-3)),y=Math.max(0,Math.floor((known.page.height-s.y-s.height)*sy-3));
+         const w=Math.min(target.width-x,Math.ceil(s.width*sx+6)),h=Math.min(target.height-y,Math.ceil(s.height*sy+6));
+         if(w<=0||h<=0)continue;
+         const pixels=ctx.getImageData(x,y,w,h),d=pixels.data;
+         for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+          if(i>6&&j>6&&i<w-7&&j<h-7)continue;
+          const k=(j*w+i)*4;if(d[k+2]>d[k]+15&&d[k+2]>d[k+1]+8){d[k]=255;d[k+1]=255;d[k+2]=255;}
+         }
+         ctx.putImageData(pixels,x,y);
+        }
+       }
+      }
       setPending(false);
     })().catch(()=>{if(active){setFailed(true);setPending(false);}});
     return ()=>{active=false;cancel?.();};
@@ -70,19 +89,22 @@ export function DrawingSheetPreview({entry,slotPlan,pageSizes,materials,onSelect
       const active=activeSlot?.sheet===sheet&&activeSlot.slot===s.number;
       return <button key={s.number} type="button" aria-label={'Редагувати синій блок '+s.number+' аркуша '+sheet} aria-pressed={active} onClick={e=>{if(e.detail===0||!onMoveSlot)onSelectSlot(sheet,s.number);}} onPointerDown={e=>{
        if(!onMoveSlot||movePending||e.button!==0)return;
+       e.preventDefault();
        drag.current={id:e.pointerId,startX:e.clientX,startY:e.clientY,slot:s,dx:0,dy:0,sheet};e.currentTarget.setPointerCapture(e.pointerId);
       }} onPointerMove={e=>{
        const d=drag.current,rect=canvas.current?.getBoundingClientRect();if(!d||d.id!==e.pointerId||!rect?.width||!rect.height)return;
        d.dx=e.clientX-d.startX;d.dy=e.clientY-d.startY;
        if(Math.hypot(d.dx,d.dy)>4)setMoving({number:s.number,dx:d.dx,dy:d.dy});
       }} onPointerUp={e=>{
-       const d=drag.current;if(!d||d.id!==e.pointerId)return;drag.current=null;setMoving(null);
+       const d=drag.current;if(!d||d.id!==e.pointerId)return;drag.current=null;
+       d.dx=e.clientX-d.startX;d.dy=e.clientY-d.startY;
        const rect=canvas.current?.getBoundingClientRect();
-       if(Math.hypot(d.dx,d.dy)<=4){onSelectSlot(sheet,s.number);return;}
-       if(rect?.width&&rect.height&&onMoveSlot)onMoveSlot(d.sheet,{...d.slot,x:d.slot.x+d.dx/rect.width*sheetSize.width,y:d.slot.y-d.dy/rect.height*sheetSize.height});
-      }} onPointerCancel={()=>{drag.current=null;setMoving(null);}} className={'absolute flex flex-col items-center justify-center overflow-hidden border-2 text-xs text-slate-900 '+(onMoveSlot?'cursor-move touch-none ':'')+(active?'border-blue-700 bg-blue-100/90':'border-blue-500 bg-blue-50/60 hover:bg-blue-100')} style={{left:(s.x/sheetSize.width*100)+'%',top:((sheetSize.height-s.y-s.height)/sheetSize.height*100)+'%',width:(s.width/sheetSize.width*100)+'%',height:(s.height/sheetSize.height*100)+'%',transform:moving?.number===s.number?'translate('+moving.dx+'px,'+moving.dy+'px)':undefined,zIndex:moving?.number===s.number?3:undefined}}>
-       {m?.image&&<img draggable={false} src={m.image} alt="" className="min-h-0 max-h-[70%] max-w-full object-contain"/>}
-       <span className="max-w-full overflow-hidden whitespace-pre-wrap break-words px-1">{m?.text||(!m?.image?'＋ Фото / текст':'')}</span>
+       if(Math.hypot(d.dx,d.dy)<=4){setMoving(null);onSelectSlot(sheet,s.number);return;}
+       if(rect?.width&&rect.height&&onMoveSlot)onMoveSlot(d.sheet,{...d.slot,x:Math.max(18,Math.min(sheetSize.width-18-d.slot.width,d.slot.x+d.dx/rect.width*sheetSize.width)),y:Math.max(80,Math.min(sheetSize.height-18-d.slot.height,d.slot.y-d.dy/rect.height*sheetSize.height))});
+       setMoving(null);
+      }} onPointerCancel={()=>{drag.current=null;setMoving(null);}} onLostPointerCapture={()=>{drag.current=null;setMoving(null);}} onDragStart={e=>e.preventDefault()} className={'absolute flex flex-col items-center justify-center overflow-hidden border-2 text-xs text-slate-900 '+(onMoveSlot?'cursor-move touch-none select-none ':'')+(active?'border-blue-700 bg-blue-100/90':'border-blue-500 bg-blue-50/60 hover:bg-blue-100')} style={{left:(s.x/sheetSize.width*100)+'%',top:((sheetSize.height-s.y-s.height)/sheetSize.height*100)+'%',width:(s.width/sheetSize.width*100)+'%',height:(s.height/sheetSize.height*100)+'%',transform:moving?.number===s.number?'translate('+moving.dx+'px,'+moving.dy+'px)':undefined,zIndex:moving?.number===s.number?3:undefined}}>
+       {m?.image&&<img draggable={false} src={m.image} alt="" className="pointer-events-none select-none min-h-0 max-h-[70%] max-w-full object-contain"/>}
+       <span className="pointer-events-none select-none max-w-full overflow-hidden whitespace-pre-wrap break-words px-1">{m?.text||(!m?.image?'＋ Фото / текст':'')}</span>
       </button>;
      })}
     </div>
