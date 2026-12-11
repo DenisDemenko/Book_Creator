@@ -12,7 +12,9 @@ export async function importEngineeringDocument(file:Blob,role:UserRole):Promise
  const title=String(p.title).trim()||'Конструкторська документація';
  const author=typeof p.fields.author==='string'?p.fields.author.slice(0,100):'';
  const now=Date.now(),book=buildStarterBook({bookId:'BK-ENG-'+crypto.randomUUID(),title,author,role,now});
- const content=['Деталь: '+safe(title,100),...['designation','material','revision','reviewer'].map((k,i)=>[ ['Позначення','Матеріал','Ревізія','Перевірив'][i], safe(p.fields[k],100)]).filter(([,v])=>v).map(([k,v])=>k+': '+v),'Комплект креслень: '+info.pages+' арк. ('+[...new Set(info.formats)].join(', ')+')','Технічні вимоги',...Object.entries(labels).flatMap(([k,label])=>{const v=safe(p.requirements[k]);return v?[label+': '+v]:[];}),'Геометрію, розміри та штрихування змінюйте у Drawing Studio; векторні аркуші додано без масштабування.'].join('\n\n');
- book.chapters[0].title='Конструкторська документація';book.chapters[0].sections[0]={...book.chapters[0].sections[0],title:'Пояснювальна записка і технічні вимоги',content,wordCount:content.trim().split(/\s+/).length};
+ const defaultContent=['Деталь: '+safe(title,100),...['designation','material','revision','reviewer'].map((k,i)=>[ ['Позначення','Матеріал','Ревізія','Перевірив'][i], safe(p.fields[k],100)]).filter(([,v])=>v).map(([k,v])=>k+': '+v),'Комплект креслень: '+info.pages+' арк. ('+[...new Set(info.formats)].join(', ')+')','Технічні вимоги',...Object.entries(labels).flatMap(([k,label])=>{const v=safe(p.requirements[k]);return v?[label+': '+v]:[];}),'Геометрію, розміри та штрихування змінюйте у Drawing Studio; векторні аркуші додано без масштабування.'].join('\n\n');
+ const instruction=bundle.instructionText;
+ const content=instruction===undefined?defaultContent:instruction.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+ book.chapters[0].title=instruction===undefined?'Конструкторська документація':'Технологічна інструкція';book.chapters[0].sections[0]={...book.chapters[0].sections[0],title:instruction===undefined?'Пояснювальна записка і технічні вимоги':'Інструкція з виготовлення',content,wordCount:content.trim().split(/\s+/).length};
  book.layoutConfig=applyBookDesignTheme(book.layoutConfig,'dstu-technical');book.engineeringDocument=bundle;return book;
 }
