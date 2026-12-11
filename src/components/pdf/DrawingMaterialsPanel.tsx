@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {detectBookDrawingSlots,declaredDrawingSlots,type SheetSlots} from '../../utils/drawingSlots';
 import {compactJpeg,drawingDigest,drawingMaterialsApi,DrawingMaterialsHttpError,type SheetMaterial,type SheetTargets} from '../../utils/drawingMaterials';
 
@@ -9,6 +9,8 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
   const [editId,setEditId]=useState<string>(),[clearImage,setClearImage]=useState(false);
   const [resizeWidth,setResizeWidth]=useState(''),[resizeHeight,setResizeHeight]=useState('');
   const [error,setError]=useState(''),[status,setStatus]=useState(''),[refresh,setRefresh]=useState(0);
+  const initialLoad=useRef(true),selectedKey=useRef('');
+  useEffect(()=>{initialLoad.current=true;selectedKey.current='';},[bookId,bytes]);
   useEffect(()=>{
     let active=true;
     const controller=new AbortController();
@@ -38,7 +40,7 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
         }
       }
       const r=await drawingMaterialsApi<{materials:SheetMaterial[]}>(bookId,'/materials?digest='+digest,{signal:controller.signal});
-      if(active){setTarget(next);setSheet(n=>Math.min(n,next.sheets.length));setItems(r.materials);onMaterials(r.materials);onSlotPlan(next.sheets.flatMap(p=>p.slots?.length?[{sheet:p.number,slots:p.slots}]:[]));onReady(true);if(interactive&&next.sheets.some(p=>p.slots?.length))onBlocks(true);}
+      if(active){setTarget(next);setSheet(n=>Math.min(n,next.sheets.length));setItems(r.materials);onMaterials(r.materials);onSlotPlan(next.sheets.flatMap(p=>p.slots?.length?[{sheet:p.number,slots:p.slots}]:[]));onReady(true);if(initialLoad.current){initialLoad.current=false;if(next.sheets.some(p=>p.slots?.length)&&(interactive||r.materials.some(m=>m.slot!==undefined)))onBlocks(true);}}
     })().catch(e=>{if(active)setError(e instanceof Error?e.message:String(e));});
     return ()=>{active=false;controller.abort();};
   },[bookId,bytes,onMaterials,onReady,onSlotPlan,refresh,interactive,onBlocks]);
@@ -48,13 +50,16 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
     return ()=>document.removeEventListener('visibilitychange',check);
   },[]);
   useEffect(()=>{
-    if(!selection)return;
+    if(!selection||!target)return;
+    const key=bookId+':'+selection.sheet+':'+(selection.slot??'');
+    if(selectedKey.current===key)return;
+    selectedKey.current=key;
     setSheet(selection.sheet);setSlot(selection.slot);
     const m=items.find(v=>v.sheet===selection.sheet&&v.slot===selection.slot&&selection.slot!==undefined);
     setEditId(m?.id);setText(m?.text??'');setImage(undefined);setAssetId('');setClearImage(false);
     const s=target?.sheets.find(p=>p.number===selection.sheet)?.slots?.find(p=>p.number===selection.slot);
-    if(s){setResizeWidth((s.width*25.4/72).toFixed(3));setResizeHeight((s.height*25.4/72).toFixed(3));}
-  },[selection,target,items]);
+    if(s){setResizeWidth((s.width*25.4/72).toFixed(6));setResizeHeight((s.height*25.4/72).toFixed(6));}
+  },[bookId,selection,target,items]);
   async function resize(){
     if(!target||!slot||busy||locked)return;
     setBusy(true);setError('');
@@ -72,8 +77,9 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
     if(!target||busy||locked||(!text.trim()&&!image&&!assetId&&!(editId&&!clearImage&&items.find(v=>v.id===editId)?.image)))return;
     setBusy(true);setError('');setStatus('');
     try{
-      await drawingMaterialsApi(bookId,'/materials'+(editId?'/'+encodeURIComponent(editId):''),{method:editId?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest:target.digest,sheet,slot:withBlocks?slot:undefined,text,image,assetId:assetId||undefined,clearImage})});
-      setText('');setImage(undefined);setAssetId('');setEditId(undefined);setClearImage(false);setStatus('Матеріал збережено до аркуша '+sheet+'.');setRefresh(v=>v+1);
+      const saved=await drawingMaterialsApi<{id:string}>(bookId,'/materials'+(editId?'/'+encodeURIComponent(editId):''),{method:editId?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest:target.digest,sheet,slot:withBlocks?slot:undefined,text,image,assetId:assetId||undefined,clearImage})});
+      if(selection?.slot!==undefined&&selection.sheet===sheet&&selection.slot===slot){setEditId(saved.id);}else{setText('');setEditId(undefined);}
+      setImage(undefined);setAssetId('');setClearImage(false);setStatus('Матеріал збережено до аркуша '+sheet+'.');setRefresh(v=>v+1);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
@@ -81,12 +87,13 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
     if(!target||busy||locked)return;
     if(!window.confirm('Видалити цей матеріал аркуша з книги?'))return;
     setBusy(true);setError('');setStatus('');
-    try{await drawingMaterialsApi(bookId,'/materials/'+encodeURIComponent(id)+'?digest='+target.digest,{method:'DELETE'});setStatus('Матеріал видалено.');setRefresh(v=>v+1);}
+    try{await drawingMaterialsApi(bookId,'/materials/'+encodeURIComponent(id)+'?digest='+target.digest,{method:'DELETE'});if(editId===id){setEditId(undefined);setText('');setImage(undefined);setAssetId('');setClearImage(false);}
+      setStatus('Матеріал видалено.');setRefresh(v=>v+1);}
     catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
   async function configureBlocks(enabled:boolean){
-    if(!enabled){onBlocks(false);setSlot(undefined);return;}
+    if(!enabled){onBlocks(false);setSlot(undefined);setEditId(undefined);setText('');setImage(undefined);setAssetId('');setClearImage(false);selectedKey.current='';return;}
     if(!target||busy||locked)return;
     if(target.sheets.some(row=>row.slots?.length)){onBlocks(true);return;}
     setBusy(true);setError('');
@@ -107,7 +114,7 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
   return <fieldset disabled={busy||locked} className="space-y-2 rounded-lg border border-slate-700 p-3">
     <legend className="px-1 font-medium">Фото й текст до аркуша креслення</legend>
     <p className="text-xs text-slate-300">Матеріал можна розмістити у вільному синьому блоці або окремою сторінкою. У Grab Fusion виберіть цю саму збережену книгу, аркуш і блок.</p>
-    <button type="button" className="rounded border px-2 py-1" onClick={()=>setRefresh(v=>v+1)}>Оновити матеріали з Grab Fusion</button>
+    <button type="button" className="rounded border px-2 py-1" onClick={()=>{selectedKey.current='';setRefresh(v=>v+1);}}>Оновити матеріали з Grab Fusion</button>
     {target&&<>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={withBlocks} onChange={e=>void configureBlocks(e.target.checked)}/>Експорт із синіми блоками на вільному місці</label>
       <p className="text-xs text-slate-400">Без галочки матеріали підуть після аркушів. Позначки, уже намальовані у вихідному PDF, не стираються.</p>
@@ -116,7 +123,7 @@ export function DrawingMaterialsPanel({bookId,bytes,locked,onMaterials,onReady,w
           {target.sheets.map(x=><option key={x.number} value={x.number}>Аркуш {x.number} · {x.format}</option>)}
         </select>
       </label>
-      {withBlocks&&slots.length>0&&<label className="block text-sm">Місце матеріалу <select className="rounded bg-slate-800 p-1" value={slot??''} onChange={e=>{const id=e.target.value?Number(e.target.value):undefined;setSlot(id);const m=items.find(v=>v.sheet===sheet&&id!==undefined&&v.slot===id);setEditId(m?.id);setText(m?.text??'');setImage(undefined);setAssetId('');setClearImage(false);const s=slots.find(v=>v.number===id);if(s){setResizeWidth((s.width*25.4/72).toFixed(3));setResizeHeight((s.height*25.4/72).toFixed(3));}}}>
+      {withBlocks&&slots.length>0&&<label className="block text-sm">Місце матеріалу <select className="rounded bg-slate-800 p-1" value={slot??''} onChange={e=>{const id=e.target.value?Number(e.target.value):undefined;setSlot(id);const m=items.find(v=>v.sheet===sheet&&id!==undefined&&v.slot===id);setEditId(m?.id);setText(m?.text??'');setImage(undefined);setAssetId('');setClearImage(false);const s=slots.find(v=>v.number===id);if(s){setResizeWidth((s.width*25.4/72).toFixed(6));setResizeHeight((s.height*25.4/72).toFixed(6));}}}>
         <option value="">Окрема сторінка після аркуша</option>{slots.map(s=><option key={s.number} value={s.number}>Синій блок {s.number}</option>)}
       </select></label>}
       {interactive&&withBlocks&&slot&&<div className="flex flex-wrap items-end gap-2 rounded border p-2">
