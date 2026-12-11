@@ -1599,7 +1599,7 @@ function StudioApp() {
     setActiveSectionId(firstChapter?.sections[0]?.id || '');
     persistBook(importedBook);
     // Т6.3: «Імпортувати проєкт» — точка запуску опитувальника ролі (§3).
-    if (target !== 'pdf-editor') launchOnboarding({ source: 'import_project', projectId: importedBook.id, projectType: 'book', projectTitle: importedBook.title });
+    if (!importedBook.engineeringDocument && target !== 'pdf-editor') launchOnboarding({ source: 'import_project', projectId: importedBook.id, projectType: 'book', projectTitle: importedBook.title });
 
     addLogEntry(
       'Імпорт книги з ZIP',
