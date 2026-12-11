@@ -29,3 +29,21 @@ const without=await mergeEngineeringAppendices(base,[{name:'fixture',bytes,mater
 assert.equal(without.totalPages,3);
 await assert.rejects(()=>mergeEngineeringAppendices(base,[{name:'fixture',bytes,materials:[material,material],photoSlots:[{sheet:1,slots:d[0].slots}]}],font),/один матеріал/i);
 console.log('Unoccupied slots, metadata, duplicate guard, inline and clean exports verified.');
+
+const clean=new Uint8ClampedArray(842*595*4).fill(255);
+const envelope={number:1,x:480,y:345,width:155,height:128};
+// A blue line already printed on the original boundary must not block
+// verification of a smaller editor overlay inside the same reserved area.
+for(let y=0;y<595;y++)for(let x=0;x<842;x++){
+ const py=595-y;
+ if((x===480||x===635)&&py>=345&&py<=473||(py===345||py===473)&&x>=480&&x<=635)clean[(y*842+x)*4]=0;
+}
+const resized={...envelope,width:135,height:110,y:363};
+assert.deepEqual(findPhotoSlots(clean,842,595,page,[envelope],[resized]),[resized]);
+assert.throws(()=>checkSlots([{...resized,width:100}],page));
+const blocked=clean.slice();blocked[((595-400)*842+520)*4]=0;
+assert.deepEqual(findPhotoSlots(blocked,842,595,page,[envelope],[resized]),[]);
+const resizedExport=await mergeEngineeringAppendices(base,[{name:'fixture',bytes,materials:[material],photoSlots:[{sheet:1,slots:[resized]}]}],font);
+assert.equal(resizedExport.totalPages,2);
+assert.deepEqual((await PDFDocument.load(resizedExport.bytes)).getPage(1).getSize(),source.getSize());
+console.log('Resized drawing field: blank-area verification, collision rejection and original scale preservation verified.');
