@@ -1,7 +1,7 @@
-import React, {useEffect,useState,useRef} from 'react';
+import React, {useEffect,useState,useRef,useMemo} from 'react';
 import type {Book} from '../types';
 import {applyBookDesignTheme} from '../data/bookDesignThemeCatalog';
-import {base64ToBytes,stageEngineering} from '../utils/engineeringHandoff';
+import {base64ToBytes,stageEngineering,isNativeDrawingProject} from '../utils/engineeringHandoff';
 import {inspectEngineeringAppendix} from '../utils/engineeringAppendices';
 import {DrawingSheetPreview} from './pdf/EngineeringAppendixPanel';
 import {DrawingMaterialsPanel} from './pdf/DrawingMaterialsPanel';
@@ -10,6 +10,7 @@ import {drawingDigest,drawingMaterialsApi,type SheetMaterial} from '../utils/dra
 function download(blob:Blob,name:string){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);}
 export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfEditor,beforeOpenDrawing}:{book:Book;onUpdate:(b:Book)=>void;canEditLayout:boolean;onOpenPdfEditor?:()=>void;beforeOpenDrawing?:()=>Promise<boolean>}){
  const data=book.engineeringDocument;
+ const native=useMemo(()=>{try{const p=JSON.parse(data?.project??'null');return isNativeDrawingProject(p)?p:null;}catch{return null;}},[data?.project]);
  const [preview,setPreview]=useState<{source:string;bytes:Uint8Array;pages:number;pageSizes:SlotPage[];declared:SheetSlots[]}|null>(null);
  const [previewError,setPreviewError]=useState('');
  const [materials,setMaterials]=useState<SheetMaterial[]>([]),[slotPlan,setSlotPlan]=useState<SheetSlots[]>([]),[materialsReady,setMaterialsReady]=useState(false),[withBlocks,setWithBlocks]=useState(true);
@@ -50,8 +51,9 @@ export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfE
  <h3 className="font-semibold">Fusion Lab · Конструкторська документація</h3>
  <p>Текст редагується у книзі; первинний векторний PDF і вихідний проєкт збережені окремо. Зміни тексту не переписують позначення креслень.</p>
  <div className="mt-2 flex flex-wrap gap-2">
- <button type="button" className="rounded border px-3 py-2" onClick={()=>download(new Blob([data.project],{type:'application/json'}),'FusionLab-drawing.fldrawing')}>Завантажити редагований .fldrawing</button>
- <button type="button" className="rounded border border-cyan-400 px-3 py-2 font-semibold disabled:opacity-50" disabled={opening||!!book.accessRestricted} onClick={()=>void openDrawing()}>{opening?"Передаємо проєкт…":"Редагувати це креслення в Drawing Studio"}</button>
+ <button type="button" className="rounded border px-3 py-2" onClick={()=>download(new Blob([data.project],{type:'application/json'}),native?'FusionLab-constructor-source.json':'FusionLab-drawing.fldrawing')}>{native?'Завантажити вихідну конфігурацію JSON':'Завантажити редагований .fldrawing'}</button>
+ {!native&&<button type="button" className="rounded border border-cyan-400 px-3 py-2 font-semibold disabled:opacity-50" disabled={opening||!!book.accessRestricted} onClick={()=>void openDrawing()}>{opening?"Передаємо проєкт…":"Редагувати це креслення в Drawing Studio"}</button>}
+ {native&&<p className="w-full text-xs text-slate-300">Нативний комплект конструктора: геометрію редагуйте у вихідному конструкторі. Пояснювальний текст і верстку — тут.</p>}
  {onOpenPdfEditor&&<button type="button" className="rounded border px-3 py-2" onClick={onOpenPdfEditor}>Редагувати верстку документа / Nova</button>}
  {openError&&<p role="alert" className="w-full">{openError}</p>}
  <button type="button" className="rounded border px-3 py-2" onClick={()=>download(new Blob([new Uint8Array(base64ToBytes(data.pdfBase64))],{type:'application/pdf'}),'FusionLab-drawing.pdf')}>PDF креслень</button>

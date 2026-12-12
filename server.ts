@@ -6,6 +6,7 @@ import { registerTableAiBillingRoutes } from './server/tableAiBilling';
 import { registerGeoHomeRoutes } from './server/geohome/routes';
 import { registerFundingRoutes } from './server/fundingBridge';
 import { registerSlabTableRoutes } from './server/slabTableBridge';
+import { registerEngineeringDocumentRoutes } from './server/engineeringDocumentRoutes';
 import { registerWardrobeDocumentRoutes } from './server/wardrobeDocumentRoutes';
 import { subscribeGroupUpdates } from "./server/core/labyrinth/groupRealtime";
 import { registerTeamRoleRoutes } from './server/core/collaboration/teamRoles';
@@ -819,6 +820,7 @@ registerGitCommandRoutes(app);
   });
   registerBookRoutes(app, storedBookOps);
   registerWardrobeDocumentRoutes(app);
+  registerEngineeringDocumentRoutes(app);
   // API сторінок семантичного ядра (Т0.8): /api/projects/:id/* — лише з правом
   // на книгу (власник, прийняте запрошення, адміністратор).
   // Якість живих персонажів (Т2.8 В3): прогони набору на справжніх моделях — лише адміністратор.
