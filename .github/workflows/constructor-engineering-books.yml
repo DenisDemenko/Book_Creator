@@ -1,0 +1,28 @@
+name: Constructor engineering books
+on:
+  push:
+    branches: [feat/constructor-book-dashboard]
+  pull_request:
+    paths:
+      - 'server/engineeringDocumentRoutes.ts'
+      - 'src/utils/engineeringHandoff.ts'
+      - 'src/components/StudioBookDocuments.tsx'
+      - 'src/components/EngineeringDocumentPanel.tsx'
+      - 'scripts/test-engineering-document-routes.mts'
+      - '.github/workflows/constructor-engineering-books.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: node --import tsx scripts/test-engineering-handoff.mts
+      - run: node --import tsx scripts/test-engineering-document-routes.mts
