@@ -1,4 +1,4 @@
-import React, {useEffect,useState,useRef} from 'react';
+import React, {useEffect,useState,useRef,useMemo} from 'react';
 import type {Book} from '../types';
 import {applyBookDesignTheme} from '../data/bookDesignThemeCatalog';
 import {base64ToBytes,stageEngineering,isNativeDrawingProject} from '../utils/engineeringHandoff';
