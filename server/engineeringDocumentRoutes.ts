@@ -16,7 +16,7 @@ export function registerEngineeringDocumentRoutes(app:Express){
   if(!hasPermission(role,'canImportBook')||!canAccessTab(role,'editor')||!(await can(user.role,'canEditContent')))return res.status(403).json({error:'Роль не дозволяє створювати редаговані книги.'});
   const {bundle}=req.body??{};
   if(typeof bundle!=='string'||Buffer.byteLength(bundle,'utf8')>ENGINEERING_LIMIT)return res.status(400).json({error:'Некоректний інженерний комплект.'});
-  let id:string;
+  let id='';
   try{
    const parsed=parseEngineering(bundle);
    // Idempotent per owner and original complete package. Never overwrite the existing book.
@@ -37,7 +37,7 @@ export function registerEngineeringDocumentRoutes(app:Express){
    }});
    return res.json({id:saved.id,revision:saved.revision,existing:false});
   }catch(e){
-   if(id!){const old=await getBook(id).catch(()=>null);if(old?.ownerId===user.id&&old.book.engineeringDocument)return res.json({id,revision:old.revision,existing:true});}
+   if(id){const old=await getBook(id).catch(()=>null);if(old?.ownerId===user.id&&old.book.engineeringDocument)return res.json({id,revision:old.revision,existing:true});}
    return res.status(e instanceof BookRevisionConflict?409:400).json({error:e instanceof Error?e.message:'Не вдалося імпортувати комплект.'});
   }
  });
