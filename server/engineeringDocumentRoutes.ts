@@ -31,7 +31,7 @@ export function registerEngineeringDocumentRoutes(app:Express){
    book.id=id;
    book.visualBible={...book.visualBible,bookId:id};
    book.chapters=book.chapters.map(c=>({...c,bookId:id}));
-   book.versionHistory=book.versionHistory.map(v=>({...v,bookId:id}));
+   book.versionHistory=(book.versionHistory??[]).map(v=>({...v,bookId:id}));
    const saved=await saveBook({book:book as unknown as Record<string,unknown>,ownerId:user.id,beforeWrite:async()=>{
     if(await getBook(id))throw Error('Імпорт вже збережено.');
    }});
