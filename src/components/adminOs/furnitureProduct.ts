@@ -184,7 +184,7 @@ export type FurnitureElectronicsController = 'esp32' | 'arduino';
 
 /** Повна картка виробу. */
 export interface FurnitureProduct {
-  constructorSource?: {id:string;revision:number;subject:string;tariffVersion:number;quote:any;bom:any[];quantities:Record<string,number>;commercial:Record<string,any>};
+  constructorSource?: {id:string;revision:number;subject:string;tariffVersion:number;quote:any;bom:any[];quantities:Record<string,number>;commercial:Record<string,any>;engineering?:{status:string;sourceHash:string;pages?:number;manufacturingStatus?:string;warnings:string[];files:{name:string;sizeBytes:number;sha256:string;visibility:string}[]}};
   id: string;
   /** Артикул — він же джерело `externalId` мосту (стабільна пара). */
   sku: string;
