@@ -252,7 +252,10 @@ function StudioApp() {
   const [initialCourseId, setInitialCourseId] = useState<string | null>(null);
   // Приватний курс із дашборда (журнал #549): сервер і курс, які студія курсів відкриває один раз.
   const [initialPrivateCourse, setInitialPrivateCourse] = useState<{ storeId: string; id: string } | null>(null);
-  const extraTabs = useMemo<NavigationTab[]>(() => (sharedCourseIds.length ? ['course-studio'] : []), [sharedCourseIds]);
+  // A server-loaded engineering book may be read by its authenticated owner without
+  // giving the account a global writer role or access to other editorial tools.
+  const privateEngineeringView=Boolean(book.engineeringDocument&&!book.accessRestricted&&auth.user&&!auth.user.isGuest&&!canAccessTab(auth.user.role,'editor'));
+  const extraTabs = useMemo<NavigationTab[]>(() => [...(sharedCourseIds.length ? ['course-studio' as const] : []),...(privateEngineeringView?['editor' as const]:[])], [sharedCourseIds,privateEngineeringView]);
   // Т6.4: простір ролі в цій книзі (учасник чужого проєкту — акцент у меню; власнику й адміну меню повне).
   const [roleSpace, setRoleSpace] = useState<{ projectId: string; workspace: string | null; participantOnly: boolean } | null>(null);
   const [roleSpaceTick, setRoleSpaceTick] = useState(0);
@@ -2557,7 +2560,15 @@ function StudioApp() {
           />
         )}
 
-        {currentTab === 'editor' && (
+        {currentTab === 'editor' && privateEngineeringView && (
+          <div className="flex-1 min-w-0 overflow-auto">
+            <div className="m-3 rounded-xl border p-4"><h2 className="text-lg font-semibold">{book.title}</h2><p className="text-sm">Приватна інженерна книга · перегляд без права публікації.</p>
+              {book.chapters.flatMap(c=>c.sections).map(section=><div className="mt-4 whitespace-pre-wrap text-sm" key={section.id}>{section.content}</div>)}
+            </div>
+            <EngineeringDocumentPanel book={book} onUpdate={()=>{}} canEditLayout={false}/>
+          </div>
+        )}
+        {currentTab === 'editor' && !privateEngineeringView && (
           <div className={book.engineeringDocument?'flex-1 min-h-0 min-w-0 overflow-y-auto':'contents'}>
           <div className={book.engineeringDocument?'flex flex-col min-w-0 shrink-0':'contents'}>
           <EditorView
