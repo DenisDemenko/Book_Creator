@@ -1,0 +1,25 @@
+name: Constructor product publisher calculator
+on:
+  push:
+    branches: [feat/constructor-product-publisher]
+  pull_request:
+    paths:
+      - 'src/components/adminOs/ConstructorCostEditor.tsx'
+      - 'src/components/adminOs/furnitureProduct.ts'
+      - '.github/workflows/constructor-product-publisher.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run test:furniture-product
+      - run: npm run test:furniture-calculator
