@@ -159,6 +159,13 @@ export function ConstructorCostEditor({
           {i}
         </p>
       ))}
+      {materialLabor&&<section className="my-4 rounded-xl border border-current/20 p-3" aria-label="Інженерна документація товару">
+        <h3 className="font-semibold">Документація ревізії {c.revision}</h3>
+        <p className="text-sm">{c.engineering?.status==='ready'?'Креслення сформовано · '+c.engineering.pages+' арк.':'Комплект креслень ще не готовий'}</p>
+        {c.engineering?.files?.map(f=><div key={f.name} className="flex flex-wrap justify-between gap-2 border-t border-current/10 py-1 text-sm"><span>{f.name}</span><span>{f.visibility==='public-candidate'?'Публічний аркуш (ще приватний)':'Приватний файл'} · {Math.ceil(f.sizeBytes/1024)} КБ</span></div>)}
+        {c.engineering?.warnings?.map(w=><p key={w} className="text-sm text-amber-500">{w}</p>)}
+        <p className="text-xs opacity-70">Завантажте комплект кнопкою нижче. На вітрину буде передано тільки погоджений перший аркуш.</p>
+      </section>}
       <div className="mt-3 flex flex-wrap gap-3">
         <button
           disabled={busy}
@@ -214,7 +221,7 @@ export function ConstructorCostEditor({
             }
           }}
         >
-          Проєкт і SVG для ЧПУ ↓
+          {materialLabor?'Інженерний комплект ZIP ↓':'Проєкт і SVG для ЧПУ ↓'}
         </button>
       </div>
       <p role="status" className="mt-2 text-sm">
