@@ -6,6 +6,9 @@ on:
     paths:
       - 'src/components/adminOs/ConstructorCostEditor.tsx'
       - 'src/components/adminOs/furnitureProduct.ts'
+      - 'server/engineeringDocumentRoutes.ts'
+      - 'src/App.tsx'
+      - 'scripts/test-engineering-document-routes.mts'
       - '.github/workflows/constructor-product-publisher.yml'
 permissions:
   contents: read
@@ -23,3 +26,5 @@ jobs:
       - run: npm run lint
       - run: npm run test:furniture-product
       - run: npm run test:furniture-calculator
+
+      - run: node --import tsx scripts/test-engineering-document-routes.mts
