@@ -24,20 +24,12 @@ const STORAGE_KEY = 'nova_blocks_opacity';
 /** За замовчуванням блоки на 75% — так просив власник. */
 export const BLOCKS_OPACITY_DEFAULT = 0.75;
 
-/**
- * Нижня межа повзунка — 5%, а не 0%.
- *
- * Власник 05.10.2026: «0% прозорості не потрібно — давай обмежимо до 5%».
- * На нулі зникає весь інтерфейс, і повернути його можна лише рятівною
- * пігулкою; п'ять відсотків лишають блоки ледь видимими, тож видно, що
- * саме сталося. Значення, нижчі за межу (зокрема збережені давнішими
- * сесіями), піднімаються до неї, а не скидаються на типове.
- */
-export const BLOCKS_OPACITY_MIN = 0.05;
+/** Zero hides the UI except for the reset control. */
+export const BLOCKS_OPACITY_MIN = 0;
 
 /**
  * Нижче цього порогу повертаємо «рятівну» пігулку (див. RescuePill у цьому ж
- * файлі). Причина: повзунок доходить до 5%, і на такому значенні не видно вже
+ * файлі). Причина: повзунок доходить до 0%, і на такому значенні не видно вже
  * ні самого блока «Сяйво та аура», у якому живе повзунок. Без видимої пігулки
  * людина лишилась би з порожнім екраном і без жодного способу повернути
  * значення назад, крім ручного чищення localStorage.
@@ -45,7 +37,7 @@ export const BLOCKS_OPACITY_MIN = 0.05;
 export const BLOCKS_OPACITY_RESCUE_BELOW = 0.2;
 
 interface BlocksOpacityValue {
-  /** 0.05..1 — непрозорість блоків студії. */
+  /** 0..1 — непрозорість блоків студії. */
   blocksOpacity: number;
   /** Приймає 0..1 (затискає в межі), пише в CSS-змінну й у localStorage. */
   setBlocksOpacity: (value: number) => void;
@@ -57,16 +49,14 @@ const BlocksOpacityContext = createContext<BlocksOpacityValue | null>(null);
 
 function clampBlocks(value: number): number {
   if (!Number.isFinite(value)) return BLOCKS_OPACITY_DEFAULT;
-  return Math.min(1, Math.max(BLOCKS_OPACITY_MIN, value));
+  return Math.round(Math.min(1, Math.max(BLOCKS_OPACITY_MIN, value)) * 100) / 100;
 }
 
 function readInitial(): number {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored !== null) {
-      const n = Number(stored);
-      // Нуль чи 2% із давнішої сесії — не привід кидати весь стан: підносимо
-      // до нової межі, щоб людина побачила те саме, що й на повзунку.
+      const n = stored.trim() ? Number(stored) : NaN;
       if (Number.isFinite(n) && n >= 0 && n <= 1) return clampBlocks(n);
     }
   } catch {
@@ -84,7 +74,7 @@ function readInitial(): number {
 const RescuePill: React.FC<{ value: number; onReset: () => void }> = ({ value, onReset }) => (
   <div className="ui-opacity-exempt fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] flex items-center gap-3 rounded-2xl border border-white/25 bg-slate-950/90 px-4 py-2.5 text-slate-100 shadow-2xl backdrop-blur-md">
     <span className="text-[11px] font-semibold">
-      Блоки студії прозорі на {Math.round(value * 100)}% — інтерфейс майже не видно.
+      Непрозорість блоків студії {Math.round(value * 100)}% — поверніть видимість за потреби.
     </span>
     <button
       type="button"

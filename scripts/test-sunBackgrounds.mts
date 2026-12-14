@@ -125,6 +125,8 @@ console.log('\nПрозорість блоків (BlocksOpacityContext + пов�
   const glow = read('src/components/GlowIntensityControl.tsx');
   const css = read('src/index.css');
 
+  t('обидва типи карток мають суцільну основу під градієнтом',
+    /:is\(\.glass-panel, \.glass-panel-elevated[^}]+background-color: var\(--studio-surface-base\)/.test(css));
   t('типові 75%', /BLOCKS_OPACITY_DEFAULT\s*=\s*0\.75\b/.test(ctx));
   t('значення їде в CSS-змінну --ui-blocks-opacity',
     /--ui-blocks-opacity/.test(ctx) && /--ui-blocks-opacity/.test(css));
@@ -134,11 +136,11 @@ console.log('\nПрозорість блоків (BlocksOpacityContext + пов�
     /var\(--ui-blocks-opacity,\s*0\.75\)/.test(css));
   t('рятівна пігулка нижче порога (щоб повзунок на мінімумі не замикав UI)',
     /BLOCKS_OPACITY_RESCUE_BELOW\s*=\s*0\.2\b/.test(ctx) && /ui-opacity-exempt/.test(ctx));
-  t('мінімум повзунка — 5%, а не 0%',
-    /BLOCKS_OPACITY_MIN\s*=\s*0\.05\b/.test(ctx) &&
+  t('мінімум повзунка — 0%',
+    /BLOCKS_OPACITY_MIN\s*=\s*0\b/.test(ctx) &&
     /clampBlocks/.test(ctx) &&
     /Math\.max\(BLOCKS_OPACITY_MIN/.test(ctx));
-  t('повзунок у блоці «Сяйво та аура», діапазон від 5 до 100',
+  t('повзунок у блоці «Сяйво та аура», діапазон від 0 до 100',
     /id="blocks-opacity-slider"/.test(glow) &&
     /min=\{Math\.round\(BLOCKS_OPACITY_MIN \* 100\)\}[\s\S]{0,80}max=\{100\}/.test(glow));
   t('збережене значення теж затискається до межі (а не скидається)',
