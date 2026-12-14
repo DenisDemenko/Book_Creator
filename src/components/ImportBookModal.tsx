@@ -14,13 +14,14 @@ import { Book, UserRole } from '../types';
 import { canAccessTab, hasPermission } from '../utils/rbac';
 import { readBookBackupZip, BookBackupManifest } from '../utils/bookBackup';
 import {importEngineeringDocument} from '../utils/importEngineeringDocument';
-import {readStagedEngineering,clearStagedEngineering} from '../utils/engineeringHandoff';
+import {readStagedEngineering,clearStagedEngineering,isNativeDrawingProject,type NativeConstructor} from '../utils/engineeringHandoff';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface ImportBookModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentRole: UserRole;
+  expectedConstructor?: NativeConstructor;
   onImportBook: (book: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor') => void;
 }
 
@@ -30,6 +31,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
   isOpen,
   onClose,
   currentRole,
+  expectedConstructor,
   onImportBook,
 }) => {
   const { t } = useLanguage();
@@ -40,13 +42,13 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
   const [manifest, setManifest] = useState<BookBackupManifest | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
 
-  const allowed = hasPermission(currentRole, 'canImportBook');
+  const allowed = hasPermission(currentRole, 'canImportBook') && (!expectedConstructor || canAccessTab(currentRole, 'editor'));
   const isDrawingImport=Boolean(pendingBook?.engineeringDocument);
   const [engineeringTarget, setEngineeringTarget] = useState<'pdf-editor' | undefined>();
 
   const stagedId=useRef<string|null>(null);
   useEffect(()=>{
-    if(!isOpen||!allowed)return;
+    if(!isOpen||!allowed||expectedConstructor)return;
     const params = new URLSearchParams(window.location.search);
     const id = params.get('engineering');
     if(!id)return;
@@ -57,7 +59,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
     let cancelled=false;
     void readStagedEngineering(id).then(json=>importEngineeringDocument(new Blob([json]),currentRole)).then(book=>{if(!cancelled){setPendingBook(book);setManifest(null);setEngineeringTarget(target);setStage('preview');}}).catch(error=>{if(!cancelled){setErrorMessage(error instanceof Error?error.message:String(error));setStage('error');}});
     return ()=>{cancelled=true;};
-  },[isOpen,allowed,currentRole]);
+  },[isOpen,allowed,currentRole,expectedConstructor]);
   if (!isOpen) return null;
 
   const reset = () => {
@@ -76,11 +78,17 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
   };
 
   const handleFileSelected = async (file: File) => {
+    if(!allowed)return;
     setFileName(file.name);
     setEngineeringTarget(undefined);
     setStage('loading');
     try {
+      if(expectedConstructor && !/\.flengineering$/i.test(file.name))throw Error('Оберіть інженерний комплект ліжка (.flengineering), а не PDF або ZIP.');
       const { book, manifest: m } = /\.flengineering$/i.test(file.name) ? {book:await importEngineeringDocument(file,currentRole),manifest:null} : await readBookBackupZip(file);
+      if(expectedConstructor){
+        const source=book.engineeringDocument && JSON.parse(book.engineeringDocument.project);
+        if(!isNativeDrawingProject(source)||source.constructor!==expectedConstructor)throw Error('Цей комплект не є кресленням ліжка. Оберіть файл із конструктора ліжок.');
+      }
       setPendingBook(book);
       setManifest(m);
       setStage('preview');
@@ -127,8 +135,8 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
               <FolderOpen className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">{isDrawingImport?'Імпорт креслення з Fusion Lab':t('importBookModal.heading')}</h2>
-              <p className="text-xs text-slate-400 mt-0.5">{isDrawingImport?'PDF та пояснювальний текст буде відкрито в окремому проєкті.':t('importBookModal.desc')}</p>
+              <h2 className="text-lg font-bold text-white">{expectedConstructor==='bed'?'Імпортувати креслення ліжка':isDrawingImport?'Імпорт креслення з Fusion Lab':t('importBookModal.heading')}</h2>
+              <p className="text-xs text-slate-400 mt-0.5">{expectedConstructor==='bed'||isDrawingImport?'PDF та пояснювальний текст буде відкрито в окремому проєкті.':t('importBookModal.desc')}</p>
             </div>
           </div>
           <button
@@ -159,12 +167,12 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
               className="border-2 border-dashed border-slate-700 hover:border-cyan-400/60 rounded-2xl p-8 flex flex-col items-center justify-center gap-3 cursor-pointer transition-colors bg-slate-950/50"
             >
               <UploadCloud className="w-9 h-9 text-cyan-400" />
-              <p className="text-slate-200 font-semibold text-center">{t('importBookModal.dropHint')}</p>
-              <p className="text-slate-500 text-center">{t('importBookModal.dropSubHint')} · Fusion Lab .flengineering</p>
+              <p className="text-slate-200 font-semibold text-center">{expectedConstructor==='bed'?'Оберіть файл креслення ліжка (.flengineering)':t('importBookModal.dropHint')}</p>
+              <p className="text-slate-500 text-center">{expectedConstructor==='bed'?'Fusion Lab · повний комплект креслень, до 20 МіБ':t('importBookModal.dropSubHint')}</p>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".zip,application/zip,.flengineering,application/json"
+                accept={expectedConstructor ? ".flengineering,application/json,application/octet-stream" : ".zip,application/zip,.flengineering,application/json,application/octet-stream"}
                 className="hidden"
                 onChange={handleInputChange}
               />
