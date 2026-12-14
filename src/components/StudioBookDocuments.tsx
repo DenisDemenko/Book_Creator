@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
-import {Trash2} from 'lucide-react';
+import {Trash2, Upload} from 'lucide-react';
 interface Summary{ownerId?:string|null;id:string;title:string;updatedAt:string;pageCount?:number;}
 
 /**
@@ -12,7 +12,7 @@ function Cover({id,title}:{id:string;title:string}){
   if(failed)return <span className="flex h-16 w-12 shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-900 text-lg font-bold text-slate-600">{(title||'?').trim().charAt(0).toLocaleUpperCase()}</span>;
   return <img src={`/api/public/books/${encodeURIComponent(id)}/cover`} alt="" loading="lazy" onError={()=>setFailed(true)} className="h-16 w-12 shrink-0 rounded border border-slate-700 bg-slate-900 object-cover" />;
 }
-export function StudioBookDocuments({books,userId,onOpen,onCreate,onDelete,opening}:{books:Summary[];userId:string|null;onOpen:(id:string)=>void;onCreate:()=>void;onDelete?:(b:{id:string;title:string})=>void;opening:string|null}){
+export function StudioBookDocuments({books,userId,onOpen,onCreate,onImport,onImportBed,onDelete,opening}:{books:Summary[];userId:string|null;onOpen:(id:string)=>void;onCreate:()=>void;onImport?:()=>void;onImportBed?:()=>void;onDelete?:(b:{id:string;title:string})=>void;opening:string|null}){
   const [documents,setDocuments]=useState<Summary[]>([]),[error,setError]=useState(''),[query,setQuery]=useState(''),[kind,setKind]=useState('all'),[sort,setSort]=useState('date'),[page,setPage]=useState(0);
   useEffect(()=>{let stopped=false;if(!userId){setDocuments([]);return;}
     fetch('/api/wardrobe/documents',{credentials:'same-origin'}).then(async r=>{if(!r.ok)throw Error('Не вдалося отримати PDF-документи.');return r.json();}).then(data=>{if(!stopped){setDocuments((data.documents||[]).filter((d:Summary)=>d.ownerId===userId));setError('');}}).catch(e=>{if(!stopped)setError(e.message);});return()=>{stopped=true;};
@@ -20,11 +20,11 @@ export function StudioBookDocuments({books,userId,onOpen,onCreate,onDelete,openi
   const entries=useMemo(()=>{const ownedDocuments=documents.filter(d=>d.ownerId===userId),ids=new Set(ownedDocuments.map(d=>d.id)),all=new Map(books.map(b=>[b.id,b]));ownedDocuments.forEach(d=>all.set(d.id,d));return [...all.values()].filter(b=>(kind==='all'||(kind==='pdf')===ids.has(b.id))&&(b.title+' '+b.id).toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort((a,b)=>sort==='title'?a.title.localeCompare(b.title):b.updatedAt.localeCompare(a.updatedAt));},[books,documents,query,kind,sort,userId]);
   const cls='rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm';
   return <section className="rounded-2xl border border-cyan-500/30 bg-slate-950/50 p-5" data-book-documents>
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">Книги та PDF-документи</h2><button className={cls.replace('bg-slate-800','bg-amber-500')+' text-slate-950'} onClick={onCreate}>＋ Створити книгу</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">Книги та PDF-документи</h2><div className="flex flex-wrap gap-2">{onImport&&<button type="button" data-import-book className={cls+" flex items-center gap-2 border-cyan-500/50 text-cyan-200"} onClick={onImport}><Upload size={16}/> Імпортувати книгу / креслення</button>}<button className={cls.replace('bg-slate-800','bg-amber-500')+' text-slate-950'} onClick={onCreate}>＋ Створити книгу</button></div></div>
     <div className="my-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" aria-label="Креслення з конструкторів">
       {([
         ["wardrobe-builder","шафи"],["bed-builder","ліжка"],["cabinet-builder","тумби"],["table-builder","стола"],["room-studio","інтер’єру"],["constructors/fusion-bosch-cloud","обміру Bosch"]
-      ] as const).map(([path,label])=><a key={path} className={cls+" block text-cyan-200"} href={"/"+path+"?openDrawings=1"}>Відкрити креслення {label} →</a>)}
+      ] as const).map(([path,label])=><div key={path} className="grid min-w-0 gap-2"><a className={cls+" block text-cyan-200"} href={"/"+path+"?openDrawings=1"}>Відкрити креслення {label} →</a>{path==="bed-builder"&&onImportBed&&<button type="button" data-import-bed className={cls+" flex items-center gap-2 border-cyan-500/50 text-left text-cyan-200"} onClick={onImportBed}><Upload size={16} className="shrink-0"/> Імпортувати креслення ліжка (.flengineering)</button>}</div>)}
     </div>
     <p className="my-2 text-sm text-slate-400">Відкрийте поточну збережену конфігурацію або виберіть готовий проєкт інтер’єру / обміру. Передавайте креслення у «Книга і текст» разом із вихідною конфігурацією; якщо геометрії бракує, її потрібно завершити в конструкторі.</p>
     {!userId?<p>Увійдіть, щоб бачити документи свого акаунта.</p>:<>
