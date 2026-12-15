@@ -33,7 +33,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { NavigationTab, Book, UserRole, CollaboratorPresence, RealtimeSyncStatus, AuthUser } from '../types';
-import { ALL_ROLES, getRoleInfo } from '../utils/rbac';
+import { getRoleInfo } from '../utils/rbac';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useSunLighting } from '../context/SunLightingContext';
 import fusionLabLogo from '../assets/fusion-lab-studio-logo.png';
@@ -57,8 +57,7 @@ interface HeaderNavProps {
   isSaving: boolean;
   hasUnsavedChanges?: boolean;
   currentRole: UserRole;
-  onSelectRole: (role: UserRole) => void;
-  onOpenRoleModal: () => void;
+  onOpenRoleModal?: () => void;
   onOpenVersionModal?: () => void;
   /** Плагін «Імпорт нотаток iPhone» (запис #191) — новий пункт розкривного меню «Плагіни». */
   onOpenNotesImport?: () => void;
@@ -95,7 +94,6 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   isSaving,
   hasUnsavedChanges = false,
   currentRole,
-  onSelectRole,
   onOpenRoleModal,
   onOpenVersionModal,
   onOpenNotesImport,
@@ -135,7 +133,6 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
     '--sun-acc-70': `${sunBase}B3`,
     '--sun-acc-80': `${sunBase}CC`,
   } as React.CSSProperties;
-  const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState<boolean>(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState<boolean>(false);
   const [isPluginsOpen, setIsPluginsOpen] = useState<boolean>(false);
   /**
@@ -194,7 +191,6 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   const userMenuRef = useRef<HTMLDivElement>(null);
   const pluginsRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<boolean>(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
   const locale = lang === 'en' ? 'en-US' : 'uk-UA';
 
   const activeRoleInfo = getRoleInfo(currentRole);
@@ -206,16 +202,6 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
     setTimeout(() => setCopiedId(false), 2000);
   };
 
-  // Close role dropdown when clicked outside
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsRoleDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   // Те саме для меню користувача
   useEffect(() => {
@@ -563,8 +549,8 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             {/* Роль облікового запису — лише показ (запит власника 10.11.2026). Перемикати «на льоту» не можна: роль
                 задає обліковий запис (для звичайного користувача — галочки при реєстрації, далі лише адмін), а кнопка
                 адміністратора в списку була небезпечною. Адмін лишається адміном завжди; йому значок відкриває матрицю прав. */}
-            <div className="relative" ref={dropdownRef}>
-              {currentRole === 'admin' && !roleLocked ? (
+            <div className="relative">
+              {onOpenRoleModal ? (
                 <button
                   id="role-switcher-btn"
                   onClick={onOpenRoleModal}

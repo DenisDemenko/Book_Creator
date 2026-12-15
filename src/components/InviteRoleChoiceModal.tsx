@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { X, BookOpen, Check, ArrowRight } from 'lucide-react';
 import { UserRole } from '../types';
-import { ALL_ROLES, getRoleInfo } from '../utils/rbac';
+import { getRoleInfo } from '../utils/rbac';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface InviteRoleChoiceModalProps {
@@ -11,13 +11,6 @@ interface InviteRoleChoiceModalProps {
   onCancel: () => void;
 }
 
-/**
- * Вікно вибору ролі входу після cowork-запрошення.
- *
- * Користувач обирає роль, у якій входить у книгу письменника; вона має
- * збігатися з роллю, вказаною в листі-запрошенні. Якщо обрано іншу роль —
- * показуємо помилку й не пускаємо в студію.
- */
 export const InviteRoleChoiceModal: React.FC<InviteRoleChoiceModalProps> = ({
   bookTitle,
   invitedRole,
@@ -25,25 +18,7 @@ export const InviteRoleChoiceModal: React.FC<InviteRoleChoiceModalProps> = ({
   onCancel,
 }) => {
   const { t, lang } = useLanguage();
-  const [selected, setSelected] = useState<UserRole>(invitedRole);
-  const [error, setError] = useState<string | null>(null);
-
-  const roleName = (role: UserRole) => {
-    const info = getRoleInfo(role);
-    return lang === 'en' ? info.nameEn : info.nameUk;
-  };
-
-  // Усі ролі спільної роботи, крім гостя (гість — не роль книги).
-  const collabRoles = ALL_ROLES.filter((r) => r.id !== 'guest');
-
-  const handleConfirm = () => {
-    if (selected !== invitedRole) {
-      setError(t('inviteAccept.roleChoiceMismatch', { role: roleName(invitedRole) }));
-      return;
-    }
-    setError(null);
-    onConfirm(invitedRole);
-  };
+  const role = getRoleInfo(invitedRole);
 
   return (
     <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
@@ -76,47 +51,14 @@ export const InviteRoleChoiceModal: React.FC<InviteRoleChoiceModalProps> = ({
           <span className="text-xs text-slate-200 font-semibold truncate">{bookTitle}</span>
         </div>
 
-        {/* Вибір ролі */}
-        <div className="space-y-2">
-          {collabRoles.map((r) => {
-            const isInvited = r.id === invitedRole;
-            const isSelected = r.id === selected;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setSelected(r.id)}
-                className={`w-full p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
-                  isSelected
-                    ? 'border-amber-400 bg-amber-500/10'
-                    : 'border-slate-700 bg-slate-950/50 hover:border-slate-500'
-                }`}
-              >
-                <span className="text-base shrink-0">{r.badgeEmoji}</span>
-                <span className="flex-1 min-w-0">
-                  <span className={`block text-xs font-bold truncate ${isSelected ? 'text-amber-200' : 'text-slate-200'}`}>
-                    {roleName(r.id)}
-                  </span>
-                  <span className={`block text-[10px] truncate ${isSelected ? 'text-amber-300/70' : 'text-slate-500'}`}>
-                    {lang === 'en' ? r.descriptionEn : r.descriptionUk}
-                  </span>
-                </span>
-                {isInvited && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 border border-amber-500/40 text-amber-300 whitespace-nowrap shrink-0">
-                    {t('inviteAccept.roleChoiceInvitedBadge')}
-                  </span>
-                )}
-                {isSelected && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
-
-        {error && (
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-200 text-xs leading-relaxed">
-            {error}
+        <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5">
+          <span aria-hidden="true">{role.badgeEmoji}</span>
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-amber-200">{lang === 'en' ? role.nameEn : role.nameUk}</div>
+            <div className="text-[10px] text-slate-400">{t('inviteAccept.roleChoiceInvitedBadge')}</div>
           </div>
-        )}
+          <Check className="ml-auto w-4 h-4 shrink-0 text-amber-400" aria-hidden="true" />
+        </div>
 
         <div className="flex items-center gap-2 pt-1">
           <button
@@ -126,7 +68,7 @@ export const InviteRoleChoiceModal: React.FC<InviteRoleChoiceModalProps> = ({
             {t('inviteAccept.roleChoiceCancel')}
           </button>
           <button
-            onClick={handleConfirm}
+            onClick={() => onConfirm(invitedRole)}
             className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-all"
           >
             <ArrowRight className="w-4 h-4" />

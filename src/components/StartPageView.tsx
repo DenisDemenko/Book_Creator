@@ -40,7 +40,6 @@ interface StartPageViewProps {
   hasUnsavedChanges?: boolean;
   currentRole?: UserRole;
   onOpenRoleModal?: () => void;
-  onSelectRole?: (role: UserRole) => void;
   onOpenVersionModal?: () => void;
   onOpenCreateBookModal?: () => void;
   onOpenImportBookModal?: () => void;
@@ -56,9 +55,8 @@ export const StartPageView: React.FC<StartPageViewProps> = ({
   onStartWriting,
   isSaving = false,
   hasUnsavedChanges = false,
-  currentRole = 'admin',
+  currentRole = 'guest',
   onOpenRoleModal,
-  onSelectRole,
   onOpenVersionModal,
   onOpenCreateBookModal,
   onOpenImportBookModal,
@@ -296,7 +294,7 @@ export const StartPageView: React.FC<StartPageViewProps> = ({
               { icon: GitCommit, value: book.version || 'v1.0.0', label: t('startPage.statVersion') },
               { icon: History, value: String((book.versionHistory || []).length), label: t('startPage.statSnapshots') },
               { icon: Fingerprint, value: `#${book.revisionNumber || 1}`, label: t('startPage.statRevision') },
-              { icon: Users, value: String(ALL_ROLES.length), label: t('startPage.statRoles') },
+              ...(onOpenRoleModal ? [{ icon: Users, value: String(ALL_ROLES.length), label: t('startPage.statRoles') }] : []),
             ].map((stat, i) => {
               const StatIcon = stat.icon;
               return (
@@ -356,29 +354,28 @@ export const StartPageView: React.FC<StartPageViewProps> = ({
           </div>
         </div>
 
-        {/* Team Roles & RBAC System Overview Card */}
-        <div className="relative p-5 lg:p-6 rounded-2xl glass-panel space-y-4 overflow-hidden">
-          <div className="absolute -top-20 -left-20 w-56 h-56 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
+        {onOpenRoleModal && (
+          <div className="relative p-5 lg:p-6 rounded-2xl glass-panel space-y-4 overflow-hidden">
+            <div className="absolute -top-20 -left-20 w-56 h-56 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
 
-          <div className="relative flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-xl badge-glass text-amber-300">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm font-bold text-white">{t('startPage.rolesHeading')}</h3>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                    {t('startPage.activeRole', { role: roleName(getRoleInfo(currentRole)) })}
-                  </span>
+            <div className="relative flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-xl badge-glass text-amber-300">
+                  <ShieldCheck className="w-5 h-5" />
                 </div>
-                <p className="text-xs text-slate-400">
-                  {t('startPage.rolesDesc')}
-                </p>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-bold text-white">{t('startPage.rolesHeading')}</h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      {t('startPage.activeRole', { role: roleName(getRoleInfo(currentRole)) })}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    {t('startPage.rolesDesc')}
+                  </p>
+                </div>
               </div>
-            </div>
 
-            {onOpenRoleModal && (
               <button
                 data-tour="start__3"
                 onClick={onOpenRoleModal}
@@ -387,42 +384,41 @@ export const StartPageView: React.FC<StartPageViewProps> = ({
                 <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
                 <span>{t('startPage.rolesMatrixBtn')}</span>
               </button>
-            )}
-          </div>
+            </div>
 
-          {/* 6 Role Fast Selector Grid */}
-          <div className="relative grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
-            {ALL_ROLES.map((role) => {
-              const isCurrent = currentRole === role.id;
-              return (
-                <div
-                  key={role.id}
-                  onClick={() => onSelectRole && onSelectRole(role.id)}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
-                    isCurrent
-                      ? 'bg-amber-500/15 border-amber-500/50 shadow-[0_0_20px_-8px_rgba(245,158,11,0.55)]'
-                      : 'bg-slate-950/40 border-white/[0.06] hover:border-white/[0.14] hover:bg-slate-900/50'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xl">{role.badgeEmoji}</span>
-                      {isCurrent ? (
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-xs" />
-                      ) : null}
+            {/* Team roles */}
+            <div className="relative grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
+              {ALL_ROLES.map((role) => {
+                const isCurrent = currentRole === role.id;
+                return (
+                  <div
+                    key={role.id}
+                    className={`p-3 rounded-xl border flex flex-col justify-between ${
+                      isCurrent
+                        ? 'bg-amber-500/15 border-amber-500/50 shadow-[0_0_20px_-8px_rgba(245,158,11,0.55)]'
+                        : 'bg-slate-950/40 border-white/[0.06]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xl">{role.badgeEmoji}</span>
+                        {isCurrent ? (
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-xs" />
+                        ) : null}
+                      </div>
+                      <div className="font-bold text-xs text-white leading-tight">{roleName(role)}</div>
+                      <div className="text-[10px] text-slate-400 font-mono mt-0.5 line-clamp-1">{lang === 'en' ? role.nameUk : role.nameEn}</div>
                     </div>
-                    <div className="font-bold text-xs text-white leading-tight">{roleName(role)}</div>
-                    <div className="text-[10px] text-slate-400 font-mono mt-0.5 line-clamp-1">{lang === 'en' ? role.nameUk : role.nameEn}</div>
-                  </div>
 
-                  <div className="mt-2 pt-2 border-t border-white/[0.06] text-[10px] text-slate-400">
-                    {t('startPage.modulesCount', { n: role.permissions.allowedTabs.length })}
+                    <div className="mt-2 pt-2 border-t border-white/[0.06] text-[10px] text-slate-400">
+                      {t('startPage.modulesCount', { n: role.permissions.allowedTabs.length })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Book ID, Versioning & Collaboration Snapshot Section */}
         <div className="relative p-5 lg:p-6 rounded-2xl glass-panel space-y-4 overflow-hidden">

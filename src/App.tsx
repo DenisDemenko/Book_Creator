@@ -111,7 +111,6 @@ import {
   listBooks,
   StorageError,
   META_CHANGELOG,
-  META_ROLE,
   META_COWORK_LOCK,
   META_ACTIVE_BOOK,
   type BookSummary,
@@ -218,9 +217,7 @@ function StudioApp() {
   // Audit changelog entries
   const [logEntries, setLogEntries] = useState<AuditLogEntry[]>(INITIAL_LOG_ENTRIES);
 
-  // Роль визначає сервер за обліковим записом. Локально вона лише
-  // віддзеркалюється, щоб інтерфейс не блимав до завантаження профілю.
-  const [currentRole, setCurrentRole] = useState<UserRole>('guest');
+  const canManageSiteRoles = !auth.loading && !auth.isGuest && auth.user?.role === 'admin';
   const [isRoleModalOpen, setIsRoleModalOpen] = useState<boolean>(false);
   const [isVersionModalOpen, setIsVersionModalOpen] = useState<boolean>(false);
   const [isNotesImportOpen, setIsNotesImportOpen] = useState<boolean>(false);
@@ -237,7 +234,11 @@ function StudioApp() {
   // Cowork-режим: якщо роль зафіксована прийнятим запрошенням до конкретної
   // книги (bookId), перемикач ролей для цієї книги блокується — учасник
   // працює лише в межах ролі, яку йому надав письменник.
-  const [coworkLock, setCoworkLock] = useState<{ bookId: string; role: UserRole } | null>(null);
+  const [coworkLock, setCoworkLock] = useState<{ bookId: string; role: UserRole; userId: string } | null>(null);
+  const isRoleLocked = !auth.isGuest && !canManageSiteRoles && !!coworkLock
+    && coworkLock.bookId === book.id && coworkLock.userId === auth.user?.id
+    && coworkLock.role !== 'admin';
+  const currentRole = auth.isGuest ? 'guest' : isRoleLocked ? coworkLock.role : auth.role;
 
   // Т6.3: опитувальник ролі (Role Onboarding) — хто відкрив, для якого проєкту.
   const [onboarding, setOnboarding] = useState<{ source: string; projectId?: string | null; projectType?: string | null; orderId?: string | null; projectTitle?: string | null; pending?: boolean } | null>(null);
@@ -273,7 +274,10 @@ function StudioApp() {
   const [roleChoice, setRoleChoice] = useState<{ bookId: string; bookTitle: string; invitedRole: UserRole } | null>(null);
 
   const [labyrinthDirty, setLabyrinthDirty] = useState(false);
-  const [currentTab, setCurrentTabState] = useState<NavigationTab>('dashboard');
+  const [requestedTab, setCurrentTabState] = useState<NavigationTab>('dashboard');
+  const canOpenTab = (tab: NavigationTab) =>
+    canAccessTab(currentRole, tab) || (!auth.isGuest && extraTabs.includes(tab));
+  const currentTab = canOpenTab(requestedTab) ? requestedTab : getDefaultTabForRole(currentRole);
   const setCurrentTab: React.Dispatch<React.SetStateAction<NavigationTab>> = useCallback(
     (next) => guardedNavigation(() => setCurrentTabState(next)), []
   );
@@ -532,8 +536,7 @@ function StudioApp() {
     // ні; тоді намір лишається в черзі й спрацьовує після входу. Це і є
     // «живий перехід у студію для зареєстрованих»: гостя він не викидає на
     // порожній екран, а чекає, поки той увійде.
-    const role = auth.user?.role ?? currentRole;
-    if (!canAccessTab(role, pendingEntry.tab)) return;
+    if (!canAccessTab(currentRole, pendingEntry.tab)) return;
     setCurrentTab(pendingEntry.tab);
     setEntryIdea(pendingEntry.idea ?? null);
     // Курс із GrabFusion: «Створити курс» відкривається одразу на ньому (CourseStudioView → initialCourseId).
@@ -752,8 +755,8 @@ function StudioApp() {
    * ролі (відповідність листу-запрошенню вже перевірено в модалці).
    */
   const confirmInviteRole = (role: UserRole) => {
-    if (!roleChoice) return;
-    const lock = { bookId: roleChoice.bookId, role };
+    if (!roleChoice || !auth.user?.id || auth.isGuest || role !== roleChoice.invitedRole) return;
+    const lock = { bookId: roleChoice.bookId, role, userId: auth.user.id };
     setCoworkLock(lock);
     saveMeta(META_COWORK_LOCK, lock).catch((e) => console.warn('[storage]', e));
 
@@ -776,7 +779,6 @@ function StudioApp() {
       persistBook(stubBook);
     }
 
-    handleSelectRole(role);
     // Т6.3: коротке підтвердження ролі з запрошення (§24) — без повторного схвалення.
     launchOnboarding({ source: 'invitation', projectId: lock.bookId, projectTitle: roleChoice.bookTitle });
     setInviteToken(null);
@@ -803,11 +805,10 @@ function StudioApp() {
       try {
         await migrateFromLocalStorage();
 
-        const [activeBook, storedLog, storedRole, storedCoworkLock] = await Promise.all([
+        const [activeBook, storedLog, storedCoworkLock] = await Promise.all([
           loadBook(),
           loadMeta<AuditLogEntry[]>(META_CHANGELOG),
-          loadMeta<string>(META_ROLE),
-          loadMeta<{ bookId: string; role: UserRole }>(META_COWORK_LOCK),
+          loadMeta<{ bookId: string; role: UserRole; userId: string }>(META_COWORK_LOCK),
         ]);
 
         if (cancelled) return;
@@ -848,13 +849,7 @@ function StudioApp() {
         // коли вже відомо, хто в Студії: гостю — цей самий зразок, а
         // зареєстрованому авторові — порожню.
         if (storedLog && storedLog.length) setLogEntries(storedLog);
-        if (
-          storedRole &&
-          ['admin', 'writer', 'designer', 'translator', 'publisher', 'reader'].includes(storedRole)
-        ) {
-          setCurrentRole(storedRole as UserRole);
-        }
-        if (storedCoworkLock && storedCoworkLock.bookId) {
+        if (storedCoworkLock?.bookId && storedCoworkLock.userId) {
           setCoworkLock(storedCoworkLock);
         }
         if (storedBook) setLastSavedAt(new Date().toISOString());
@@ -931,32 +926,6 @@ function StudioApp() {
     })();
     return () => controller.abort();
   }, [awaitingRoutedBook, routedBookId, isHydrating, auth.loading, auth.user?.id, auth.user?.isGuest, book.id, lang, grabfusionCharacterId, isPassportEntry]);
-
-  // Роль користувача приходить із сервера разом із профілем — окрім
-  // випадку, коли роль для ЦІЄЇ книги зафіксована прийнятим cowork-
-  // запрошенням (дизайнер/видавець/перекладач не можуть сам собі повернути
-  // ширші права, просто перезайшовши в акаунт).
-  useEffect(() => {
-    if (auth.loading || !auth.user) return;
-    if (coworkLock && coworkLock.bookId === book.id && auth.user.role !== 'admin') {
-      setCurrentRole((prev) => (prev === coworkLock.role ? prev : coworkLock.role));
-      return;
-    }
-    const serverRole = auth.user.role as UserRole;
-    setCurrentRole((prev) => (prev === serverRole ? prev : serverRole));
-    if (!canAccessTab(serverRole, currentTab) && !extraTabs.includes(currentTab)) {
-      // Намір із маркетплейсу тут сильніший за «типову вкладку ролі».
-      // Інакше дві вимоги штовхаються в одному коміті: гість приходить із
-      // початковою вкладкою дашборда (гостю вона недоступна), роль вимагає
-      // перевести на типову для ролі — і перехід із блоку NOVA STUDIO
-      // скасовується, щойно його застосовано. Тому коли намір для цієї ролі
-      // доступний, перемагає він.
-      const requested =
-        pendingEntry && canAccessTab(serverRole, pendingEntry.tab) ? pendingEntry.tab : null;
-      setCurrentTab(requested ?? getDefaultTabForRole(serverRole));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth.loading, auth.user?.role, coworkLock, book.id, pendingEntry, extraTabs]);
 
   // Адреса ↔ вкладка (Т0.8, К3). Кожна вкладка — /projects/<книга>/<сторінка>:
   // перший раз адреса лише уточнюється (replaceState), далі кожен перехід —
@@ -1956,6 +1925,7 @@ function StudioApp() {
   const [marketOpen, setMarketOpen] = useState(false);
 
   const handleSelectTab = (targetTab: NavigationTab) => {
+    if (!canOpenTab(targetTab)) return;
     if (targetTab === 'market') {
       setMarketOpen(true);
       return;
@@ -2043,25 +2013,7 @@ function StudioApp() {
     saveMeta(META_CHANGELOG, []).catch((e) => console.warn('[storage]', e));
   };
 
-  const handleSelectRole = (newRole: UserRole) => {
-    // Роль для книги, приєднаної через прийняте cowork-запрошення, зафіксована
-    // на сервері (server/collaborationRoutes.ts) — жодна кнопка перемикача
-    // ролей у клієнті не повинна дозволяти її обійти для цієї самої книги.
-    if (coworkLock && coworkLock.bookId === book.id && auth.user?.role !== 'admin' && newRole !== coworkLock.role) {
-      setSaveToast('Роль для цієї книги зафіксована cowork-запрошенням — самостійна зміна недоступна.');
-      setTimeout(() => setSaveToast(null), 3000);
-      return;
-    }
-    setCurrentRole(newRole);
-    saveMeta(META_ROLE, newRole).catch((e) => console.warn('[storage]', e));
-    const roleInfo = getRoleInfo(newRole);
-    if (!canAccessTab(newRole, currentTab)) {
-      setCurrentTab(getDefaultTabForRole(newRole));
-    }
-    setSaveToast(`Активну роль перемкнуто на «${roleInfo.nameUk}» (${roleInfo.badgeEmoji})`);
-    setTimeout(() => setSaveToast(null), 3000);
-    addLogEntry('Зміна активної ролі', `Користувач перемкнувся на роль «${roleInfo.nameUk}» (${roleInfo.nameEn}).`, 'system');
-  };
+  const openRoleMatrix = canManageSiteRoles ? () => setIsRoleModalOpen(true) : undefined;
 
   // Перш ніж показувати робоче середовище — пропонуємо увійти.
   // Гостьовий режим доступний, але це має бути свідомий вибір.
@@ -2145,7 +2097,7 @@ function StudioApp() {
                 <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 text-slate-300 text-xs">
                   {t('inviteAccept.revoked')}
                 </div>
-              ) : inviteInfo.status === 'accepted' ? (
+              ) : inviteInfo.status === 'accepted' && !isGuestSession && !emailMismatch ? (
                 <div className="space-y-2.5">
                   <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 text-slate-300 text-xs">
                     {t('inviteAccept.alreadyAccepted')}
@@ -2214,11 +2166,6 @@ function StudioApp() {
       </div>
     );
   }
-
-  // Роль для цієї книги зафіксована прийнятим cowork-запрошенням — перемикач
-  // ролей вимикається в усьому інтерфейсі (адміністратор — виняток, він
-  // завжди має власні права письменника незалежно від запрошень).
-  const isRoleLocked = !!coworkLock && coworkLock.bookId === book.id && auth.user?.role !== 'admin';
 
   if (creativeBibleRef.current) return <main className="min-h-screen bg-slate-950 text-slate-100 p-4">
     <a className="underline" href={API_BASE || '/'}>Повернутися до Студії</a>
@@ -2306,8 +2253,7 @@ function StudioApp() {
         isSaving={isSaving}
         hasUnsavedChanges={hasUnsavedChanges}
         currentRole={currentRole}
-        onSelectRole={handleSelectRole}
-        onOpenRoleModal={() => setIsRoleModalOpen(true)}
+        onOpenRoleModal={openRoleMatrix}
         roleLocked={isRoleLocked}
         onOpenVersionModal={() => setIsVersionModalOpen(true)}
         onOpenNotesImport={() => setIsNotesImportOpen(true)}
@@ -2546,8 +2492,7 @@ function StudioApp() {
             onStartWriting={() => handleSelectTab('editor')}
             onSaveBook={handleManualSave}
             currentRole={currentRole}
-            onOpenRoleModal={() => setIsRoleModalOpen(true)}
-            onSelectRole={handleSelectRole}
+            onOpenRoleModal={openRoleMatrix}
             onOpenVersionModal={() => setIsVersionModalOpen(true)}
             onOpenCreateBookModal={() => setIsCreateBookModalOpen(true)}
             onOpenImportBookModal={() => setIsImportBookModalOpen(true)}
@@ -3023,13 +2968,9 @@ function StudioApp() {
       />
 
       {/* Role Management & Access Control Modal */}
-      <RoleManagementModal
-        isOpen={isRoleModalOpen}
-        onClose={() => setIsRoleModalOpen(false)}
-        currentRole={currentRole}
-        onSelectRole={handleSelectRole}
-        roleLocked={isRoleLocked}
-      />
+      {canManageSiteRoles && isRoleModalOpen && (
+        <RoleManagementModal onClose={() => setIsRoleModalOpen(false)} currentRole={currentRole} />
+      )}
 
     </div>
       </WriterBookProvider>

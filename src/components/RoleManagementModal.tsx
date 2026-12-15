@@ -22,26 +22,17 @@ import { ALL_ROLES, getRoleInfo } from '../utils/rbac';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface RoleManagementModalProps {
-  isOpen: boolean;
   onClose: () => void;
   currentRole: UserRole;
-  onSelectRole: (role: UserRole) => void;
-  /** Роль зафіксована прийнятим cowork-запрошенням для цієї книги — перемикання вимкнено. */
-  roleLocked?: boolean;
 }
 
 export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
-  isOpen,
   onClose,
   currentRole,
-  onSelectRole,
-  roleLocked = false,
 }) => {
   const [selectedRoleTab, setSelectedRoleTab] = useState<UserRole>(currentRole);
-  const [viewMode, setViewMode] = useState<'cards' | 'matrix'>('cards');
+  const [viewMode, setViewMode] = useState<'cards' | 'matrix'>('matrix');
   const { t, lang } = useLanguage();
-
-  if (!isOpen) return null;
 
   const roleName = (info: ReturnType<typeof getRoleInfo>) => (lang === 'en' ? info.nameEn : info.nameUk);
   const roleDesc = (info: ReturnType<typeof getRoleInfo>) => (lang === 'en' ? info.descriptionEn : info.descriptionUk);
@@ -132,49 +123,6 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
 
-          {roleLocked && (
-            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2.5">
-              <Lock className="w-4 h-4 shrink-0" />
-              <span>{t('roleManagementModal.coworkLockedNotice')}</span>
-            </div>
-          )}
-
-          {/* Active Role Quick Switch Bar */}
-          <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="text-2xl">{getRoleInfo(currentRole).badgeEmoji}</div>
-              <div>
-                <span className="text-[11px] text-slate-400 block font-medium">{t('roleManagementModal.currentRoleLabel')}</span>
-                <span className="text-sm font-bold text-amber-300">
-                  {getRoleInfo(currentRole).nameUk} ({getRoleInfo(currentRole).nameEn})
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs text-slate-400 mr-1">{t('roleManagementModal.quickSwitchLabel')}</span>
-              {ALL_ROLES.map((role) => (
-                <button
-                  key={role.id}
-                  onClick={() => !roleLocked && onSelectRole(role.id)}
-                  disabled={roleLocked}
-                  title={roleLocked ? t('roleManagementModal.coworkLockedNotice') : undefined}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-                    roleLocked ? 'opacity-50 cursor-not-allowed' : ''
-                  } ${
-                    currentRole === role.id
-                      ? 'bg-amber-500 text-slate-950 shadow-md ring-2 ring-amber-400/50'
-                      : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700'
-                  }`}
-                >
-                  <span>{role.badgeEmoji}</span>
-                  <span>{roleName(role)}</span>
-                  {currentRole === role.id && <Check className="w-3 h-3 stroke-[3]" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {viewMode === 'cards' ? (
             /* Cards View */
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -246,30 +194,12 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                       </p>
                     </div>
 
-                    <button
-                      onClick={() => !roleLocked && onSelectRole(activeRoleDetails.id)}
-                      disabled={roleLocked && currentRole !== activeRoleDetails.id}
-                      title={roleLocked ? t('roleManagementModal.coworkLockedNotice') : undefined}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
-                        currentRole === activeRoleDetails.id
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-default'
-                          : roleLocked
-                          ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
-                          : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg active:scale-95'
-                      }`}
-                    >
-                      {currentRole === activeRoleDetails.id ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{t('roleManagementModal.currentRoleBtnLabel')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <UserCheck className="w-3.5 h-3.5" />
-                          <span>{t('roleManagementModal.loginAsBtn', { role: roleName(activeRoleDetails) })}</span>
-                        </>
-                      )}
-                    </button>
+                    {currentRole === activeRoleDetails.id && (
+                      <span className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                        <Check className="w-3.5 h-3.5" />
+                        {t('roleManagementModal.currentRoleBtnLabel')}
+                      </span>
+                    )}
                   </div>
 
                   {/* Responsibilities list */}
