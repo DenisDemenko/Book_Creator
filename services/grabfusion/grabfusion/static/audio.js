@@ -1,7 +1,54 @@
 'use strict';
 let leaveAudio = () => {};
-function viewAudio() {
-  leaveAudio();
+let activeDictation = null;
+function dictationButton(field,limit=0,options={}) {
+  return h('button',{type:'button',class:'small',text:grabLanguage==='en'?'New transcription':'Нова транскрибація',
+    onmousedown:e=>e.preventDefault(),onclick:()=>openDictation(field,limit,options)});
+}
+function openDictation(field,limit,options={}) {
+  if (activeDictation || field.disabled || field.readOnly) return;
+  const t=(uk,en)=>grabLanguage==='en'?en:uk;
+  const original=field.value;
+  const at=field.selectionStart ?? original.length;
+  const modal=h('dialog',{class:'book-idea-dialog','aria-label':t('Нова транскрибація','New transcription'),
+    style:'border:0;border-radius:18px;padding:12px;max-width:96vw;max-height:90dvh;overflow:auto;box-sizing:border-box'});
+  const warning=h('p',{role:'alert'});
+  const close=h('button',{type:'button',text:t('Закрити','Close')});
+  const session={...options};
+  const finish=()=>{
+    session.cleanup();
+    modal.close();modal.remove();activeDictation=null;
+    if (field.isConnected) field.focus();
+    options.refresh?.();
+  };
+  session.insert=text=>{
+    if (!text.trim()) return;
+    if (!field.isConnected || field.value!==original) {
+      warning.textContent=t('Початкове поле змінилося. Збережіть результат у TXT.','Source changed. Save this transcript as TXT.');return;
+    }
+    const result=original.slice(0,at)+text+original.slice(at);
+    if ((limit && [...result].length>limit) || (field.maxLength>=0 && result.length>field.maxLength)) {
+      warning.textContent=t('Текст завеликий. Скоротіть його або збережіть TXT.','Shorten the transcript or save it as TXT.');return;
+    }
+    field.setRangeText(text,at,at,'end');
+    finish();
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  close.onclick=()=>{
+    if(session.locked()) {warning.textContent=t('Зупиніть запис або дочекайтеся завершення обробки.','Stop recording or wait for processing.');return;}
+    if(!session.hasResult() || confirm(t('Закрити без вставлення нового тексту?','Close without inserting the new text?'))) finish();
+  };
+  modal.oncancel=e=>{e.preventDefault();close.click();};
+  activeDictation={dismiss:finish};
+  const panel=viewAudio(session);
+  modal.append(close,panel,warning);
+  document.body.append(modal);modal.showModal();
+  if(options.action==='file') session.file.click();
+  if(options.action==='mic') session.mic.click();
+}
+
+function viewAudio(session=null) {
+  if (!session) leaveAudio();
   const t = (uk,en) => grabLanguage === 'en' ? en : uk;
   const rate = 16000, chunk = 90*rate;
   let pcm, quota, url, recorder, busy=false, gone=false, offset=0, recording, end=0, timer;
@@ -22,7 +69,7 @@ function viewAudio() {
   engine.value='gemini';
   const note=h('p',{class:'muted','aria-live':'polite'});
   const supported=()=>['ru-RU','en-US'].includes(language.value);
-  const chooseFile=h('button',{type:'button',text:t('Вибрати файл','Choose file'),onclick:()=>file.click()});
+  const chooseFile=h('button',{type:'button',text:t('Вибрати файл','Choose file'),onclick:()=>offset ? openDictation(transcript,0,{...prefs(),action:'file'}) : file.click()});
   const dialog=h('dialog',{class:'book-idea-dialog','aria-labelledby':'audio-question',
     style:'border:0;border-radius:18px;padding:20px;max-width:calc(100vw - 28px);box-sizing:border-box'});
   const explain=(heading,body,actions)=>{
@@ -54,7 +101,20 @@ function viewAudio() {
   const title = h('input',{placeholder:t('Назва книги','Book title'),maxlength:120});
   const book = h('button',{text:t('Створити книгу','Create book')});
   const download = h('button',{text:t('Зберегти TXT','Save TXT')});
-  const output = h('section',{class:'card',hidden:true},links,transcript,download,title,book);
+  const prefs=()=>({language:language.value,engine:engine.value,mode:mode.value,
+    refresh:()=>{if(!gone) call({action:'status'}).then(q=>{quota=q;update();}).catch(e=>{info.textContent=e.message;});}});
+  const next=session ? h('button',{class:'primary',type:'button',text:t('Вставити в місці курсора','Insert at cursor'),
+    onclick:()=>session.insert(transcript.value)}) :
+    h('button',{type:'button',text:t('Нова транскрибація','New transcription'),onclick:()=>openDictation(transcript,0,prefs())});
+  const output = h('section',{class:'card',hidden:true},links,transcript,next,download,...(session?[]:[title,book]));
+  if(session) {
+    session.file=file;session.mic=mic;
+    session.locked=()=>busy||recorder?.state==='recording';
+    session.hasResult=()=>!!transcript.value;
+    if(session.language!==undefined) {
+      selected=true;language.value=session.language;engine.value=session.engine;mode.value=session.mode;
+    }
+  }
   const upgrade = h('button',{hidden:true,text:t('Вибрати підписку','Choose plan'),onclick:async()=>{
     if (await ensureStudioOrigin()) window.open(state.studioOrigin+'/subscription','_blank','noopener');
   }});
@@ -64,6 +124,8 @@ function viewAudio() {
     const active = recorder?.state==='recording';
     chooseFile.disabled=file.disabled=busy||active;
     mic.disabled=busy; mode.disabled=language.disabled=engine.disabled=busy||!!offset||active;
+    next.disabled=busy||active;
+    if(session && offset) mic.disabled=chooseFile.disabled=file.disabled=true;
     deepseek.disabled=!quota?.enabled.deepseek;
     gemini.disabled=!quota?.enabled.gemini;
     const ds=engine.value==='deepseek';
@@ -97,10 +159,10 @@ function viewAudio() {
     if (recorder?.state==='recording') recorder.stop();
     recorder?.stream.getTracks().forEach(track=>track.stop());
     player.pause(); if(url) URL.revokeObjectURL(url);
-    document.getElementById('btn-language').disabled=false;
+    if(!session) document.getElementById('btn-language').disabled=false;
   }
-  leaveAudio=cleanup;
-  document.getElementById('btn-language').disabled=true;
+  if(session) session.cleanup=cleanup;
+  else {leaveAudio=cleanup;document.getElementById('btn-language').disabled=true;}
   async function load(blob) {
     busy=true; update();
     message.textContent=t('Читаю аудіо…','Reading audio…');
@@ -119,14 +181,14 @@ function viewAudio() {
       if(url) URL.revokeObjectURL(url);
       url=URL.createObjectURL(blob); player.src=url;
       pcm=samples; recording=crypto.randomUUID(); offset=0;
-      links.replaceChildren(); transcript.value=''; output.hidden=true;
+      links.replaceChildren(); output.hidden=true;
       title.value=blob.name?.replace(/\.[^.]+$/,'') || t('Голосовий запис','Voice recording');
       message.textContent='';
     } catch { message.textContent=t('Виберіть файл до 150 МБ із підтримуваним аудіо.','Choose a supported file up to 150 MB.'); }
     finally { busy=false; update(); }
   }
-  const replace=()=>!transcript.value||confirm(t('Замінити поточний текст?','Replace the current transcript?'));
-  file.onchange=()=>{ if (file.files[0]&&replace()) load(file.files[0]); file.value=''; };
+
+  file.onchange=()=>{if (file.files[0] && !offset) load(file.files[0]);file.value='';};
   function micProblem(error) {
     const reason={
       NotAllowedError:t('Браузер не дозволив запис. Перевірте дозвіл на мікрофон для цього сайту в налаштуваннях браузера й системи.',
@@ -144,7 +206,8 @@ function viewAudio() {
   }
   mic.onclick=()=>{
     if (recorder?.state==='recording') {busy=true; recorder.stop(); update(); return;}
-    if (busy || !replace()) return;
+    if (busy) return;
+    if(offset) {openDictation(transcript,0,{...prefs(),action:'mic'});return;}
     explain(t('Доступ до мікрофона','Microphone access'),
       t('Натисніть «Почати запис» і виберіть «Дозволити», якщо браузер запитає. Запис залишається на пристрої до натискання «Транскрибувати».',
         'Press Start recording and choose Allow if prompted. Audio stays in this browser until you press Transcribe.'),
@@ -213,12 +276,19 @@ function viewAudio() {
           seek(w.text,offset/rate+w.time);
         }
         transcript.value+=(transcript.value?'\n\n':'')+result.text;
+        transcript.setSelectionRange(transcript.value.length,transcript.value.length);
         offset+=count;
         if (quota.paid) quota.balance-=result.cost; else quota.remaining-=count;
         update();
       }
       message.textContent=t('Готово · ','Done · ')+clock(offset);
-    } catch(e) { message.textContent=e.message; }
+    } catch(e) {
+      message.textContent=e.message;
+      if(!offset && engine.value==='deepseek' && quota.enabled.gemini && e.status===422) {
+        message.append(h('button',{type:'button',text:t('Вибрати Gemini для цього запису','Select Gemini for this recording'),
+          onclick:()=>{engine.value='gemini';selected=true;message.textContent=t('Перевірте вартість і натисніть «Транскрибувати».','Review cost and press Transcribe.');update();}}));
+      }
+    }
     finally { busy=false; update(); }
   };
   download.onclick=()=>{

@@ -103,6 +103,7 @@ async function downscale(file, maxSide) {
 
 /* ---------- навігація ---------- */
 function go(view) {
+  if (activeDictation) activeDictation.dismiss();
   if (state.view === 'audio' && view !== 'audio') leaveAudio();
   if (state.view === 'prototype' && view !== 'prototype') leavePrototype();
   if (state.view === 'draft' && view !== 'draft') clearInstructionDrawing();
@@ -112,6 +113,7 @@ function go(view) {
   render();
 }
 function render(force) {
+  if (activeDictation) {state.needsRender=true;return;}
   if (force) state.editing = false; // дія користувача (напр. нові фото) важливіша за відкладення; зайнятий елемент зникне разом із перемальовкою
   if (state.editing && state.view === 'draft') { state.needsRender = true; return; }
   state.needsRender = false;
@@ -486,7 +488,7 @@ function viewDrawingMaterial() {
     h('label',{for:'drawing-slot',text:tr('Блок на аркуші')}),slot,
     h('div',{class:'shoot',role:'group','aria-label':tr('Фотографія')},cameraButton,galleryButton,camera,gallery),
     h('div',{class:'row'},photoName,clearPhoto),
-    h('label',{for:'drawing-note',text:tr('Текст або підпис')}),note,submit,err);
+    h('label',{for:'drawing-note',text:tr('Текст або підпис')}),note,dictationButton(note),submit,err);
 }
 
 function viewList() {
@@ -764,7 +766,7 @@ function noteBox(initial, onSave, id) {
   ta.addEventListener('focus', () => { state.editing = true; });
   ta.addEventListener('input', () => { if (upd() <= maxNote()) { clearTimeout(t); t = setTimeout(() => onSave(ta.value), 700); } });
   ta.addEventListener('blur', () => { clearTimeout(t); if (upd() <= maxNote()) onSave(ta.value); endEditing(); });
-  return h('div', null, ta, cnt);
+  return h('div', null, ta, cnt, dictationButton(ta,maxNote()));
 }
 
 function saveNote(photoId, text) { return serial(async () => {
@@ -954,7 +956,7 @@ function reviewBookIdea(idea) {
     h('label', { for: title.id, text: idea.kind === 'character' ? tr('Ім’я героя') : tr('Назва сцени') }), title,
     place && h('label', { for: place.id, text: tr('Місце') }), place,
     time && h('label', { for: time.id, text: tr('Час') }), time,
-    h('label', { for: description.id, text: tr('Опис') }), description, err, save);
+    h('label', { for: description.id, text: tr('Опис') }), description, dictationButton(description), err, save);
   save.addEventListener('click', async () => {
     if (!title.value.trim() || !description.value.trim()) { err.textContent = tr('Заповніть назву й опис.'); return; }
     save.disabled = true;
@@ -1376,7 +1378,7 @@ function lessonField(d, les, field, label, multiline) {
   const ai = (les.aiFields || []).includes(field) && h('span', { class: 'badge ai', text: tr('ШІ — перевірте') });
   const chips = d.kind === 'instruction' && field === 'body' ? stepLineChips(el, les.body) : null;
   const suggest = field === 'body' ? viewSuggest(d, les) : null;
-  return h('div', null, h('label', null, label, ' ', ai || ''), el, chips, cnt, suggest);
+  return h('div', null, h('label', null, label, ' ', ai || ''), el, chips, cnt, multiline && dictationButton(el,maxLen), suggest);
 }
 
 /* ---------- пропозиція ШІ до тексту уроку (контракт 1.7.0) ----------
@@ -1762,7 +1764,7 @@ function pageCard(p, i, total, readOnly) {
         empty && h('span', { class: 'badge failed', text: tr('немає тексту') })),
       p.status === 'failed' && h('p', { class: 'err', text: p.error ? grabApiMessage('bad_image', p.error) : tr('Не вдалося розпізнати сторінку.') }),
       hintNote && h('p', { class: 'muted', text: tr('Підказка: ') + hintNote.text }),
-      ta, cnt,
+      ta, cnt, !readOnly && !processing && dictationButton(ta,maxText),
       !readOnly && h('div', { class: 'row', style: 'margin-top:8px' },
         h('button', { class: 'small', text: '↑', title: tr('Вище'), disabled: i === 0, onclick: () => movePhoto(p.photoId, -1) }),
         h('button', { class: 'small', text: '↓', title: tr('Нижче'), disabled: i === total - 1, onclick: () => movePhoto(p.photoId, 1) }),

@@ -25,7 +25,7 @@ function wav(pcm: Buffer) {
   h.writeUInt16LE(2,32); h.writeUInt16LE(16,34); h.write('data',36); h.writeUInt32LE(pcm.length,40);
   return Buffer.concat([h,pcm]);
 }
-export async function deepSeekASR(pcm:Buffer, key:string) {
+export async function deepSeekASR(pcm:Buffer, key:string, language:string) {
   const form=new FormData();
   form.append('file', new Blob([new Uint8Array(wav(pcm))],{type:'audio/wav'}),'grab.wav');
   const response=await fetch('https://api.deepseek.com/v1/tools/asr',{
@@ -36,7 +36,13 @@ export async function deepSeekASR(pcm:Buffer, key:string) {
     'DeepSeek перевантажено. Повторіть пізніше.' : 'Помилка DeepSeek ASR. Спробуйте ще раз.');
   const data:any=await response.json();
   if (typeof data?.text!=='string' || !data.text.trim()) throw new AudioError(422,'Мовлення не розпізнано.');
-  return {text:data.text.trim(),words:[]};
+  // ASR auto-detects language. Reject obvious script mismatches before settlement.
+  const text=data.text.trim();
+  const letters=text.match(/\p{L}/gu) || [];
+  const expected=text.match(language==='ru-RU' ? /\p{Script=Cyrillic}/gu : /\p{Script=Latin}/gu) || [];
+  if (letters.length && expected.length*2<letters.length)
+    throw new AudioError(422,'DeepSeek повернув текст іншою абеткою. Фрагмент не списано. Перевірте мову або спробуйте Gemini.');
+  return {text,words:[]};
 }
 
 export async function recognize(pcm: Buffer, mode: string, language: string, key=process.env.GEMINI_API_KEY!) {
@@ -128,7 +134,7 @@ export function audioLedger(db: WalletDb, user: string, paid: boolean, micro: nu
     });
     try {
       const result=testProvider ? await testProvider(bytes,mode,language,apiKey) :
-        engine==='deepseek' ? await deepSeekASR(bytes,apiKey) : await recognize(bytes,mode,language,apiKey);
+        engine==='deepseek' ? await deepSeekASR(bytes,apiKey,language) : await recognize(bytes,mode,language,apiKey);
       atomic(w=>{
         if (!db.prepare('SELECT 1 FROM grab_audio WHERE pending=?').get(key)) throw new AudioError(409,'Час очікування вичерпано.');
         if (cost) w.settle(key,cost);

@@ -1,21 +1,26 @@
 const fs=require('fs'), vm=require('vm'),assert=require('assert/strict');
 const folder='services/grabfusion/grabfusion/static/';
 class El{
- constructor(tag){this.style={};this.tag=tag;this.children=[];this.value='';this.nodeType=1;}
+ constructor(tag){this.isConnected=true;this.style={};this.tag=tag;this.children=[];this.value='';this.nodeType=1;}
  setAttribute(k,v){this[k]=v}
  addEventListener(k,v){this['on'+k]=v}
  append(...a){this.children.push(...a)}
  replaceChildren(...a){this.children=a}
+ setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b}
+ setRangeText(text,a,b){this.value=this.value.slice(0,a)+text+this.value.slice(b);this.setSelectionRange(a+text.length,a+text.length)}
+ focus(){}
+ dispatchEvent(ev){this.event=ev.type}
+ remove(){this.isConnected=false}
  showModal(){this.open=true}
  close(){this.open=false}
  click(){this.clicked=true;this.onclick?.()}
  play(){return Promise.resolve()}
  pause(){}
 }
-const document={createElement:t=>new El(t),createTextNode:t=>t,getElementById:()=>({})}
+const document={body:new El("body"),createElement:t=>new El(t),createTextNode:t=>t,getElementById:()=>({})}
 const app=fs.readFileSync(folder+'app.js','utf8'),audio=fs.readFileSync(folder+'audio.js','utf8');
 let calls=[];
-const ctx={DOMException,navigator:{mediaDevices:{}},MediaRecorder:class{},setInterval,document,crypto,URL,Blob,btoa,setTimeout,clearInterval,console,grabLanguage:'uk',credits:n=>n+' балів',
+const ctx={Event,confirm:()=>true,DOMException,navigator:{mediaDevices:{}},MediaRecorder:class{},setInterval,document,crypto,URL,Blob,btoa,setTimeout,clearInterval,console,grabLanguage:'uk',credits:n=>n+' балів',
  OfflineAudioContext:class{async decodeAudioData(){return {length:92*16000,numberOfChannels:1,getChannelData:()=>new Float32Array(92*16000)}}},
  api:async(m,p,b)=>{if(b.action==='status')return {rates:{gemini:249600,deepseek:75400},enabled:{gemini:true,deepseek:true},paid:false,micro:1000,remaining:19200000,balance:0};
  assert.equal(b.engine,'deepseek');assert.equal(b.hourly,75400);assert.equal(b.language,'ru-RU');
@@ -60,5 +65,25 @@ await btn.onclick();assert.deepEqual(calls,[[0,2880000],[1440000,64000]]);
 assert.equal(find('tag','textarea').value,'Тест\n\nТест');
 flat(screen).filter(e=>e.textContent==='слово').at(-1).onclick();
 assert.equal(find('tag','audio').currentTime,90.5);
+const source=find('tag','textarea');
+source.value='до після';source.setSelectionRange(3,6);
+find('textContent','Нова транскрибація').click();
+const modal=document.body.children.at(-1);
+assert.ok(modal.open);
+const local=(key,value)=>flat(modal).find(e=>e[key]===value);
+const second=local('type','file');
+second.files=[new Blob(['second'])];second.onchange();
+await new Promise(r=>setTimeout(r,30));
+await local('textContent','Транскрибувати').onclick();
+assert.equal(source.value,'до після');
+assert.equal(local('tag','textarea').value,'Тест\n\nТест');
+local('tag','textarea').value='слово ';
+local('textContent','Вставити в місці курсора').click();
+assert.equal(source.value,'до слово після');
+assert.equal(source.event,'input');assert.ok(!modal.open);
+find('textContent','Нова транскрибація').click();
+const third=document.body.children.at(-1);
+flat(third).find(e=>e.textContent==='Закрити').click();
+assert.equal(source.value,'до слово після');
 console.log('Simulated UI passed');
 })()

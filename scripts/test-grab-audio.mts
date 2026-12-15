@@ -69,14 +69,14 @@ try {
   assert.equal(bytes.readUInt32LE(24),16000);
   assert.equal(bytes.readUInt32LE(40),bytes.length-44);
   assert.equal(body.has('language'),false);
-  return Response.json({text:'Hello',duration_ms:(bytes.length-44)/32});
+  return Response.json({text:requests===2?'Привет':'Hello',duration_ms:(bytes.length-44)/32});
  };
  const ds=(language:string,paid=false)=>({...make(90,paid),engine:'deepseek',language,hourly:rates().deepseek});
  const trial=audio('combined');
  await trial.run(make(90),keys,ok);
  for(const language of ['en-US','ru-RU']) {
    const result=await trial.run(ds(language),{deepseek:keys.deepseek});
-   assert.equal(result.text,'Hello');
+   assert.equal(result.text,language==='en-US'?'Hello':'Привет');
    assert.equal(result.cost,0);
  }
  assert.equal(trial.status().remaining,(1200-270)*16000);
@@ -92,6 +92,12 @@ try {
  await assert.rejects(account.run({...job,engine:'gemini',hourly:249600,offset:90*16000},keys),/розрахунок/);
  for(let i=1;i<40;i++) await account.run({...job,offset:i*90*16000},keys,ok);
  assert.equal(account.status().balance,224);
+ globalThis.fetch=async()=>Response.json({text:'这个房子，我们去超市。'});
+ await assert.rejects(account.run(ds('ru-RU',true),keys),/абеткою/);
+ await assert.rejects(trial.run(ds('ru-RU'),keys),/абеткою/);
+ assert.equal(trial.status().remaining,(1200-270)*16000);
+ assert.equal(account.status().balance,224);
+ assert.equal(wallet.getBalance('ds').reserved,0);
  globalThis.fetch=async()=>Response.json({error:'busy'},{status:429});
  await assert.rejects(account.run(ds('ru-RU',true),keys),/перевантажено/);
  assert.equal(account.status().balance,224);
