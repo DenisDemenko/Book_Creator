@@ -401,7 +401,7 @@ export async function saveRoleSurvey(userId: string, roles: string[], submittedA
   const result = getDb()!.prepare(
     `UPDATE users SET roles = ?, roles_chosen_at = ?
      WHERE id = ? AND disabled = 0 AND role NOT IN ('admin', 'guest') AND roles_chosen_at IS NULL`
-  ).run(JSON.stringify(roles), submittedAt, userId);
+  ).run(JSON.stringify(roles), submittedAt, userId) as { changes: number | bigint };
   return Number(result.changes) === 1;
 }
 
