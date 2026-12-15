@@ -624,6 +624,16 @@ export function registerPhotoDraftRoutes(app: Express, deps: PhotoDraftDeps): vo
     res.setHeader('Cache-Control','no-store');
     const uid = owner(req);
     try {
+      if (req.body?.action === 'destinations' || req.body?.action === 'place') {
+        const {grabDestinations}=await import('./grabDestinations');
+        res.json(await grabDestinations(uid,req.body,{
+          inbox:await import('./externalApiStore'),
+          books:await import('../bookStore'), courses:await import('../courseStore'),
+          express:await import('../expressStore'), drafts:{listDrafts,mutateDraft}, pages:hasPageText,
+          insert:(await import('../../src/utils/describeCharacterTransfer')).insertDescriptionIntoBook
+        }));
+        return;
+      }
       if (req.body?.action === 'book') {
         const p = req.principal as { name?: string; role?: string };
         const audioText = typeof req.body.text === 'string' ? req.body.text.trim() : '';

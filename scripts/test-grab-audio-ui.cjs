@@ -85,5 +85,36 @@ find('textContent','Нова транскрибація').click();
 const third=document.body.children.at(-1);
 flat(third).find(e=>e.textContent==='Закрити').click();
 assert.equal(source.value,'до слово після');
+const [kind,work,field]=flat(screen).filter(e=>e.tag==='select').slice(3);
+const placed=[],originalApi=ctx.api;
+ctx.api=async(m,p,b)=>{
+ if(b.action==='destinations')return {items:[{id:'b',title:'Книга',revision:4,fields:[{id:'chapter:c',title:'Глава'}]}]};
+ if(b.action==='place'){placed.push({...b});return {saved:true};}
+ return originalApi(m,p,b);
+};
+kind.value='book';await kind.onchange();
+assert.equal(work.children[1].textContent,'Книга');
+work.value='b';await work.onchange();
+field.value='chapter:c';field.onchange();
+const add=find('textContent','Додати в кінець');
+await Promise.all([add.onclick(),add.onclick()]);
+assert.deepEqual(placed,[{action:'place',kind:'book',id:'b',field:'chapter:c',revision:4,text:source.value}]);
+assert.equal(source.value,'до слово після');
+ctx.state={draft:{draftId:'d',revision:3,photos:[{photoId:'p',description:'ШІ'}]}};
+vm.runInNewContext(`
+const saveChain=Promise.resolve(),reloadDraft=async()=>{},render=()=>{},toast=()=>{},chars=s=>s.length,
+  textPages=()=>false,photoBook=()=>true,tr=s=>s;
+`+app.slice(app.indexOf('const maxNote ='),app.indexOf('function saveNote(')),ctx);
+const box=ctx.noteBox('Автор',()=>{},undefined,ctx.state.draft.photos[0]);
+for(const [label,action] of [['Доповнити опис ШІ','Доповнити опис ШІ'],['Надиктувати власний опис','Вставити у власний опис']]){
+ flat(box).find(e=>e.textContent===label).click();
+ const d=document.body.children.at(-1);
+ flat(d).find(e=>e.tag==='textarea').value='голос';
+ flat(d).find(e=>e.textContent===action).click();
+ await new Promise(r=>setTimeout(r,5));assert.equal(d.open,false);
+}
+assert.equal(placed.length,2);
+assert.equal(placed[1].field,'extra:p');
+assert.equal(flat(box).find(e=>e.tag==='textarea').value,'Авторголос');
 console.log('Simulated UI passed');
 })()

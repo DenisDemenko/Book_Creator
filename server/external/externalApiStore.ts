@@ -452,3 +452,24 @@ export async function countScansSince(ownerId: string, sinceIso: string): Promis
     .get(owner, sinceIso) as { n?: number } | undefined;
   return Number(row?.n || 0);
 }
+
+/** Append to a pending GrabFusion inbox item only while it is still the selected version. */
+export async function appendGrabScan(scan: ExternalScan, text: string): Promise<boolean> {
+  const at = new Date(Math.max(Date.now(), Date.parse(scan.updatedAt) + 1)).toISOString();
+  if (useJson()) {
+    const data = await loadJson();
+    const current = data.scans.find(item => item.id === scan.id && item.ownerId === scan.ownerId);
+    if (!current || current.updatedAt !== scan.updatedAt || current.status !== 'submitted' ||
+        current.modelId !== 'grabfusion' || current.text !== scan.text) return false;
+    current.text = text;
+    current.updatedAt = at;
+    await persistJson();
+    return true;
+  }
+  const change = getDb()!.prepare(
+    `UPDATE external_scans SET text = ?, updated_at = ?
+      WHERE id = ? AND owner_id = ? AND status = 'submitted' AND model_id = 'grabfusion'
+        AND updated_at = ? AND text = ?`
+  ).run(text, at, scan.id, scan.ownerId, scan.updatedAt, scan.text);
+  return Number(change.changes) === 1;
+}

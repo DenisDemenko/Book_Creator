@@ -754,7 +754,7 @@ function endEditing() {
 function noteFor(photoId) { return (state.draft.notes || []).find((n) => n.photoIds.length === 1 && n.photoIds[0] === photoId); }
 const maxNote = () => (state.limits ? state.limits.maxNoteChars : 500);
 
-function noteBox(initial, onSave, id) {
+function noteBox(initial, onSave, id, photo) {
   const tech = state.draft && state.draft.kind === 'instruction';
   const hint = textPages(state.draft);
   const book = photoBook(state.draft);
@@ -766,7 +766,25 @@ function noteBox(initial, onSave, id) {
   ta.addEventListener('focus', () => { state.editing = true; });
   ta.addEventListener('input', () => { if (upd() <= maxNote()) { clearTimeout(t); t = setTimeout(() => onSave(ta.value), 700); } });
   ta.addEventListener('blur', () => { clearTimeout(t); if (upd() <= maxNote()) onSave(ta.value); endEditing(); });
-  return h('div', null, ta, cnt, dictationButton(ta,maxNote()));
+  if(!photo || hint) return h('div', null, ta, cnt, dictationButton(ta,maxNote()));
+  const en=grabLanguage==='en', draftId=state.draft.draftId;
+  const own=dictationButton(ta,maxNote(),{
+    label:en?'Dictate my description':'Надиктувати власний опис',
+    confirmLabel:en?'Insert in my description':'Вставити у власний опис'
+  });
+  const extra=en?'Add to AI description':'Доповнити опис ШІ';
+  const addition=photo.description && dictationButton(ta,0,{
+    label:extra,confirmLabel:extra,preview:photo.description,
+    save:async text=>{
+      await saveChain;
+      if(state.draft?.draftId!==draftId || state.draft.photos.find(p=>p.photoId===photo.photoId)?.description!==photo.description)
+        throw new Error(en?'Photo changed. Save as TXT.':'Фото змінилося. Збережіть текст у TXT.');
+      await api('POST','/audio',{action:'place',kind:'draft',id:draftId,revision:state.draft.revision,field:'extra:'+photo.photoId,text});
+      await reloadDraft();
+    },
+    afterSave:()=>{render(true);toast(en?'Added to the description':'Додано до опису');}
+  });
+  return h('div',null,ta,cnt,h('div',{class:'row'},own,addition));
 }
 
 function saveNote(photoId, text) { return serial(async () => {
@@ -825,7 +843,7 @@ function photoCard(p, i, total) {
       p.description && h('p', { text: photoBook(state.draft) ? tr('Опис ШІ: ') + p.description : p.description }),
       p.tags && p.tags.length ? h('div', { class: 'tags' }, p.tags.map((t) => h('span', { text: t }))) : null,
       p.status === 'failed' && h('p', { class: 'err', text: p.error ? grabApiMessage('bad_image', p.error) : tr('Не вдалося описати кадр.') }),
-      noteBox((noteFor(p.photoId) || {}).text, (text) => saveNote(p.photoId, text)),
+      noteBox((noteFor(p.photoId) || {}).text, (text) => saveNote(p.photoId, text), undefined, p),
       h('div', { class: 'row', style: 'margin-top:8px' },
         h('button', { class: 'small', text: '↑', title: tr('Вище'), disabled: i === 0, onclick: () => movePhoto(p.photoId, -1) }),
         h('button', { class: 'small', text: '↓', title: tr('Нижче'), disabled: i === total - 1, onclick: () => movePhoto(p.photoId, 1) }),
