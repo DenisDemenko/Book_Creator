@@ -1382,6 +1382,10 @@ export async function initDb(): Promise<boolean> {
     migrateUsageLogColumns(instance);
     migrateUsersColumns(instance);
     migrateUsersRoleChoice(instance);
+    const sessionColumns = instance.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
+    if (!sessionColumns.some((column) => column.name === 'password_login')) {
+      instance.exec('ALTER TABLE sessions ADD COLUMN password_login INTEGER NOT NULL DEFAULT 0');
+    }
     migrateSupportMessageColumns(instance);
     migrateModerationSnapshot(instance);
     migrateMediaAssetColumns(instance);

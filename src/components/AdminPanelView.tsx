@@ -1589,6 +1589,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ tab: controlledT
                           <div className="min-w-0">
                             <div className="font-semibold text-slate-100 truncate">{u.name}</div>
                             <div className="text-[11px] text-slate-500 truncate">{u.email}</div>
+                            {!!u.roles?.length && (
+                              <div className="mt-1 text-[11px] text-slate-300">
+                                Напрями участі · {u.roles.map((role) => role === 'guest' ? 'Лише перегляд' : getRoleInfo(role).nameUk).join(', ')}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>

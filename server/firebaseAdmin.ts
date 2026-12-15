@@ -58,6 +58,7 @@ export interface VerifiedFirebaseToken {
   uid: string;
   email: string;
   emailVerified: boolean;
+  passwordLogin?: boolean;
   name?: string;
 }
 
@@ -78,6 +79,7 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
     uid: decoded.uid,
     email: decoded.email,
     emailVerified: decoded.email_verified === true,
+    passwordLogin: decoded.firebase?.sign_in_provider === 'password',
     name: typeof decoded.name === 'string' ? decoded.name : undefined,
   };
 }

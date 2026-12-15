@@ -70,6 +70,7 @@ import { fetchMyRole, ROLE_SPACE_EVENT } from './components/roleStudio/roleStudi
 import { workspaceById, workspaceTabs } from './utils/roleWorkspaces';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthScreen } from './components/AuthScreen';
+import { RoleSurveyScreen } from './components/RoleSurveyScreen';
 import { AdminOsView } from './components/adminOs/AdminOsView';
 import { SubscriptionView } from './components/SubscriptionView';
 import { ApiKeysView } from './components/ApiKeysView';
@@ -2031,6 +2032,10 @@ function StudioApp() {
         onToggleTheme={toggleTheme}
       />
     );
+  }
+
+  if (!auth.loading && auth.user?.roleSurveyRequired) {
+    return <RoleSurveyScreen key={auth.user.id} onSubmit={auth.submitRoleSurvey} onLogout={auth.logout} />;
   }
 
   // Поки книга читається зі сховища — показуємо заставку, щоб користувач

@@ -8,6 +8,7 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider } from '../utils/firebase';
 import type { AuthUser, UserRole } from '../types';
+import type { ParticipationRole } from '../utils/participationRoles';
 
 /**
  * Поточний користувач сесії.
@@ -17,7 +18,7 @@ import type { AuthUser, UserRole } from '../types';
  * стан завантаження закінчується завжди, а застосунок працює одразу.
  *
  * Фаза G1 (docs/migration-plan.md маркетплейсу): вхід тепер завжди йде
- * через Firebase — пошта/пароль чи Google, сервер більше не розрізняє.
+ * через Firebase — пошта/пароль чи Google.
  * Після успіху у Firebase клієнт обмінює виданий ID-токен на сесію цього
  * сервера через POST /api/auth/firebase-session; сесія далі — той самий
  * cookie, що й раніше, тож усі інші запити застосунку лишаються
@@ -177,31 +178,14 @@ export function useAuth() {
   }, []);
 
   const register = useCallback(
-    async (email: string, password: string, name: string, roles?: UserRole[]): Promise<boolean> => {
+    async (email: string, password: string, name: string): Promise<boolean> => {
       setState((p) => ({ ...p, error: null }));
       try {
         const credential = await createUserWithEmailAndPassword(auth, email, password);
         if (name.trim()) {
           await updateProfile(credential.user, { displayName: name.trim() });
         }
-        const session = await exchangeForSession();
-        // Ролі з галочок — один раз, одразу після створення облікового запису (сервер пускає лише щойно створеного).
-        // Не вдалось — лишається типова роль, а вхід від цього не страждає.
-        if (roles && roles.length && 'user' in session) {
-          try {
-            const res = await fetch('/api/auth/roles', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'same-origin',
-              body: JSON.stringify({ roles }),
-            });
-            const data = await res.json().catch(() => null);
-            if (res.ok && data?.user) return applySessionResult({ user: { ...data.user, isGuest: false }, permissions: data.permissions || {} });
-          } catch {
-            /* типова роль */
-          }
-        }
-        return applySessionResult(session);
+        return applySessionResult(await exchangeForSession());
       } catch (err) {
         setState((p) => ({ ...p, error: firebaseErrorMessage(err) }));
         return false;
@@ -219,6 +203,23 @@ export function useAuth() {
       setState((p) => ({ ...p, error: firebaseErrorMessage(err) }));
       return false;
     }
+  }, []);
+
+  const submitRoleSurvey = useCallback(async (roles: readonly ParticipationRole[]) => {
+    const res = await fetch('/api/auth/roles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ roles }),
+    });
+    if (!res.ok) throw new Error('Role survey could not be saved');
+    const data = await res.json();
+    if (!data.user?.rolesChosen) throw new Error('Role survey confirmation is missing');
+    setState((previous) => previous.user?.id === data.user.id ? {
+      ...previous,
+      user: { ...data.user, isGuest: false, roleSurveyRequired: false },
+      permissions: data.permissions || {},
+    } : previous);
   }, []);
 
   const logout = useCallback(async () => {
@@ -271,6 +272,7 @@ export function useAuth() {
     refresh,
     login,
     register,
+    submitRoleSurvey,
     loginWithGoogle,
     logout,
     continueAsGuest,

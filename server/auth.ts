@@ -16,7 +16,7 @@
  * отримує роль admin автоматично, як тільки з'явиться в системі.
  */
 
-import { ROLE_CHOICE_MESSAGES, canChooseRoles, normalizeRegistrationRoles, primaryRegistrationRole } from './roleChoice';
+import { needsRoleSurvey, normalizeParticipationRoles } from './roleChoice';
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction, Express } from 'express';
 import {
@@ -26,6 +26,7 @@ import {
   findUserById,
   findUserByFirebaseUid,
   saveUser,
+  saveRoleSurvey,
   createSession,
   findSession,
   deleteSession,
@@ -70,10 +71,10 @@ function clearSessionCookie(res: Response): void {
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
 }
 
-async function issueSession(res: Response, user: StoredUser): Promise<void> {
+async function issueSession(res: Response, user: StoredUser, passwordLogin: boolean): Promise<void> {
   const token = crypto.randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 86400_000).toISOString();
-  await createSession({ token, userId: user.id, createdAt: new Date().toISOString(), expiresAt });
+  await createSession({ token, userId: user.id, createdAt: new Date().toISOString(), expiresAt, passwordLogin });
   setSessionCookie(res, token);
 }
 
@@ -99,6 +100,7 @@ declare global {
   namespace Express {
     interface Request {
       principal?: Principal;
+      passwordLogin?: boolean;
     }
   }
 }
@@ -117,6 +119,7 @@ export async function attachPrincipal(
         const user = await findUserById(session.userId);
         if (user && !user.disabled) {
           req.principal = { ...user, isGuest: false };
+          req.passwordLogin = session.passwordLogin === true;
           return next();
         }
       }
@@ -297,7 +300,7 @@ export function publicUser(user: StoredUser) {
     disabled: !!user.disabled,
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
-    // Ролі з галочок при реєстрації (журнал #539); `rolesChosen` — чи вибір уже зроблено.
+    // Напрями участі, зазначені користувачем.
     roles: user.roles ?? [],
     rolesChosen: !!user.rolesChosenAt,
   };
@@ -470,7 +473,11 @@ export function registerAuthRoutes(app: Express): void {
     res.json({
       user: principal.isGuest
         ? { id: null, email: null, name: 'Гість', role: 'guest', isGuest: true }
-        : { ...publicUser(principal as StoredUser), isGuest: false },
+        : {
+            ...publicUser(principal as StoredUser),
+            isGuest: false,
+            roleSurveyRequired: needsRoleSurvey(principal as StoredUser, req.passwordLogin === true),
+          },
       permissions,
       firebaseEnabled: firebaseAuthStatus.enabled,
       adminEmail: ADMIN_EMAIL,
@@ -505,33 +512,37 @@ export function registerAuthRoutes(app: Express): void {
 
       let user = result.user;
       try { user = await refreshFurnitureRole(user); } catch { /* Slab guard fails closed. */ }
-      await issueSession(res, user);
-      res.json({ user: publicUser(user), permissions: await effectivePermissions(user.role) });
+      const passwordLogin = verified.passwordLogin === true;
+      await issueSession(res, user, passwordLogin);
+      res.json({
+        user: { ...publicUser(user), roleSurveyRequired: needsRoleSurvey(user, passwordLogin) },
+        permissions: await effectivePermissions(user.role),
+      });
     } catch (err) {
       console.error('[auth] firebase-session:', err);
       res.status(500).json({ error: 'Не вдалося увійти.' });
     }
   });
 
-  /**
-   * Ролі, які користувач відмітив галочками при реєстрації. Один раз і лише щойно створеному обліковому запису
-   * з типовою роллю (server/roleChoice.ts); головна роль із переліку стає роллю облікового запису, і за нею
-   * вантажаться простір і меню. Адмін і ролі маркетплейсу не змінюються.
-   */
+  /** Одноразовий вибір напрямів участі в сесії, створеній входом із паролем. */
   app.post('/api/auth/roles', requireAuth, async (req, res) => {
     try {
-      const roles = normalizeRegistrationRoles(req.body?.roles);
-      if (!roles) return res.status(400).json({ error: 'Оберіть хоча б одну роль зі списку.', kind: 'bad_input' });
+      const roles = normalizeParticipationRoles(req.body?.roles);
+      if (!roles) return res.status(400).json({ error: 'Оберіть хоча б один напрям зі списку.' });
       const stored = await findUserById(String(req.principal!.id));
-      if (!stored) return res.status(404).json({ error: 'Обліковий запис не знайдено.' });
-      const verdict = canChooseRoles(stored, Date.now());
-      if (!verdict.ok) return res.status(409).json({ error: ROLE_CHOICE_MESSAGES[verdict.reason!], kind: verdict.reason });
-      const updated = { ...stored, role: primaryRegistrationRole(roles), roles, rolesChosenAt: new Date().toISOString() };
-      await saveUser(updated);
+      if (!stored || stored.disabled) return res.status(403).json({ error: 'Обліковий запис недоступний.' });
+      if (stored.role === 'admin' || stored.role === 'guest' || !req.passwordLogin) {
+        return res.status(403).json({ error: 'Опитувальник недоступний у цій сесії.' });
+      }
+      if (!stored.rolesChosenAt) await saveRoleSurvey(stored.id, roles, new Date().toISOString());
+      const updated = await findUserById(stored.id);
+      if (!updated || updated.disabled || !updated.rolesChosenAt) {
+        return res.status(409).json({ error: 'Не вдалося зберегти напрями участі.' });
+      }
       res.json({ user: publicUser(updated), permissions: await effectivePermissions(updated.role) });
     } catch (err) {
       console.error('[auth] roles:', err);
-      res.status(500).json({ error: 'Не вдалося зберегти ролі.' });
+      res.status(500).json({ error: 'Не вдалося зберегти напрями участі.' });
     }
   });
 

@@ -48,7 +48,7 @@ export interface StoredUser {
   firebaseUid?: string;
   avatarUrl?: string;
   disabled?: boolean;
-  /** Ролі, відмічені галочками при реєстрації (журнал #539); `role` — головна з них. Один раз, далі — лише адмін. */
+  /** Напрями участі з опитувальника. Права визначає окреме поле role. */
   roles?: string[];
   rolesChosenAt?: string;
   createdAt: string;
@@ -56,6 +56,7 @@ export interface StoredUser {
 }
 
 export interface StoredSession {
+  passwordLogin?: boolean;
   token: string;
   userId: string;
   createdAt: string;
@@ -293,7 +294,8 @@ function insertUserRow(user: StoredUser): void {
          firebase_uid = excluded.firebase_uid,
          avatar_url = excluded.avatar_url, disabled = excluded.disabled,
          last_login_at = excluded.last_login_at,
-         roles = excluded.roles, roles_chosen_at = excluded.roles_chosen_at`
+         roles = CASE WHEN users.roles_chosen_at IS NULL THEN excluded.roles ELSE users.roles END,
+         roles_chosen_at = COALESCE(users.roles_chosen_at, excluded.roles_chosen_at)`
     )
     .run(
       user.id,
@@ -315,10 +317,10 @@ function insertUserRow(user: StoredUser): void {
 function insertSessionRow(session: StoredSession): void {
   getDb()!
     .prepare(
-      `INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(token) DO UPDATE SET expires_at = excluded.expires_at`
+      `INSERT INTO sessions (token, user_id, created_at, expires_at, password_login) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(token) DO UPDATE SET expires_at = excluded.expires_at, password_login = excluded.password_login`
     )
-    .run(session.token, session.userId, session.createdAt, session.expiresAt);
+    .run(session.token, session.userId, session.createdAt, session.expiresAt, session.passwordLogin ? 1 : 0);
 }
 
 function insertUsageRow(record: UsageRecord): void {
@@ -394,6 +396,15 @@ export async function saveUser(user: StoredUser): Promise<StoredUser> {
   return user;
 }
 
+export async function saveRoleSurvey(userId: string, roles: string[], submittedAt: string): Promise<boolean> {
+  if (useJson()) return jsonStore.saveRoleSurvey(userId, roles, submittedAt);
+  const result = getDb()!.prepare(
+    `UPDATE users SET roles = ?, roles_chosen_at = ?
+     WHERE id = ? AND disabled = 0 AND role NOT IN ('admin', 'guest') AND roles_chosen_at IS NULL`
+  ).run(JSON.stringify(roles), submittedAt, userId);
+  return Number(result.changes) === 1;
+}
+
 export async function deleteUser(id: string): Promise<boolean> {
   if (useJson()) return jsonStore.deleteUser(id);
   const db = getDb()!;
@@ -416,7 +427,7 @@ export async function createSession(session: StoredSession): Promise<void> {
 export async function findSession(token: string): Promise<StoredSession | undefined> {
   if (useJson()) return jsonStore.findSession(token);
   const row = getDb()!.prepare('SELECT * FROM sessions WHERE token = ?').get(token) as
-    | { token: string; user_id: string; created_at: string; expires_at: string }
+    | { token: string; user_id: string; created_at: string; expires_at: string; password_login: number }
     | undefined;
   if (!row) return undefined;
 
@@ -429,6 +440,7 @@ export async function findSession(token: string): Promise<StoredSession | undefi
     userId: row.user_id,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
+    passwordLogin: row.password_login === 1,
   };
 }
 

@@ -53,9 +53,12 @@ export interface StoredUser {
   disabled?: boolean;
   createdAt: string;
   lastLoginAt?: string;
+  roles?: string[];
+  rolesChosenAt?: string;
 }
 
 export interface StoredSession {
+  passwordLogin?: boolean;
   token: string;
   userId: string;
   createdAt: string;
@@ -354,9 +357,24 @@ export async function saveUser(user: StoredUser): Promise<StoredUser> {
   const store = await loadStore();
   const index = store.users.findIndex((u) => u.id === user.id);
   if (index === -1) store.users.push(user);
-  else store.users[index] = user;
+  else {
+    const existing = store.users[index];
+    store.users[index] = existing.rolesChosenAt
+      ? { ...user, roles: existing.roles, rolesChosenAt: existing.rolesChosenAt }
+      : user;
+  }
   await persist('users');
   return user;
+}
+
+export async function saveRoleSurvey(userId: string, roles: string[], submittedAt: string): Promise<boolean> {
+  const store = await loadStore();
+  const user = store.users.find((entry) => entry.id === userId);
+  if (!user || user.disabled || user.role === 'admin' || user.role === 'guest' || user.rolesChosenAt) return false;
+  user.roles = roles;
+  user.rolesChosenAt = submittedAt;
+  await persist('users');
+  return true;
 }
 
 export async function deleteUser(id: string): Promise<boolean> {
