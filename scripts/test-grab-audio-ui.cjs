@@ -1,0 +1,64 @@
+const fs=require('fs'), vm=require('vm'),assert=require('assert/strict');
+const folder='services/grabfusion/grabfusion/static/';
+class El{
+ constructor(tag){this.style={};this.tag=tag;this.children=[];this.value='';this.nodeType=1;}
+ setAttribute(k,v){this[k]=v}
+ addEventListener(k,v){this['on'+k]=v}
+ append(...a){this.children.push(...a)}
+ replaceChildren(...a){this.children=a}
+ showModal(){this.open=true}
+ close(){this.open=false}
+ click(){this.clicked=true;this.onclick?.()}
+ play(){return Promise.resolve()}
+ pause(){}
+}
+const document={createElement:t=>new El(t),createTextNode:t=>t,getElementById:()=>({})}
+const app=fs.readFileSync(folder+'app.js','utf8'),audio=fs.readFileSync(folder+'audio.js','utf8');
+let calls=[];
+const ctx={DOMException,navigator:{mediaDevices:{}},MediaRecorder:class{},setInterval,document,crypto,URL,Blob,btoa,setTimeout,clearInterval,console,grabLanguage:'uk',credits:n=>n+' балів',
+ OfflineAudioContext:class{async decodeAudioData(){return {length:92*16000,numberOfChannels:1,getChannelData:()=>new Float32Array(92*16000)}}},
+ api:async(m,p,b)=>{if(b.action==='status')return {rates:{gemini:249600,deepseek:75400},enabled:{gemini:true,deepseek:true},paid:false,micro:1000,remaining:19200000,balance:0};
+ assert.equal(b.engine,'deepseek');assert.equal(b.hourly,75400);assert.equal(b.language,'ru-RU');
+ calls.push([b.offset,atob(b.pcm).length]);return {text:'Тест',words:[{text:'слово',time:0.5,speaker:1}],cost:0}}};
+const screen=vm.runInNewContext(app.slice(app.indexOf('function h('),app.indexOf('const chars'))+audio+'\nviewAudio()',ctx);
+function flat(e){return [e,...(e.children||[]).flatMap(flat)]}
+function find(k,v){return flat(screen).find(e=>e[k]===v)}
+(async()=>{
+const file=find('type','file');file.files=[new Blob(['test'])];file.onchange();
+await new Promise(r=>setTimeout(r,30));
+const [lang,engine,mode]=flat(screen).filter(e=>e.tag==='select');
+assert.equal(engine.value,'gemini');assert.equal(engine.children[1].disabled,false);
+const dialog=find('tag','dialog');
+const button=label=>flat(dialog).find(e=>e.textContent===label);
+const mic=find('textContent','Записати голос');
+let attempts=0;
+for (const err of ['NotAllowedError','NotFoundError','NotReadableError']){
+ ctx.navigator.mediaDevices.getUserMedia=async()=>{attempts++;throw new DOMException('mic',err)};
+ mic.click();assert.ok(dialog.open);button('Почати запис').click();
+ await new Promise(r=>setTimeout(r,0));
+ assert.ok(dialog.open);assert.equal(dialog.children[0].textContent,'Мікрофон недоступний');
+ button('Вибрати файл').click();assert.ok(file.clicked);assert.ok(!mic.disabled);
+}
+assert.equal(attempts,3);
+let stopped=false;
+ctx.navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop:()=>{stopped=true}}]});
+ctx.MediaRecorder=class {
+ constructor(stream){this.stream=stream}
+ start(){this.state='recording'}
+ stop(){this.state='inactive';this.ondataavailable({data:new Blob(['audio'])});this.onstop()}
+};
+mic.click();button('Почати запис').click();await new Promise(r=>setTimeout(r,0));
+assert.equal(mic.textContent,'Зупинити');mic.click();await new Promise(r=>setTimeout(r,0));assert.ok(stopped);
+engine.value='deepseek';engine.onchange();assert.ok(dialog.open);button('Скасувати').click();assert.equal(engine.value,'gemini');
+engine.value='deepseek';engine.onchange();button('English').click();assert.equal(lang.value,'en-US');
+assert.equal(engine.value,'deepseek');assert.equal(mode.hidden,true);
+engine.value='gemini';engine.onchange();assert.equal(mode.hidden,false);
+lang.value='uk-UA';lang.onchange();assert.equal(engine.children[1].disabled,false);
+engine.value='deepseek';engine.onchange();button('Русский').click();assert.equal(engine.value,'deepseek');
+const btn=find('textContent','Транскрибувати');assert.equal(btn.disabled,false);
+await btn.onclick();assert.deepEqual(calls,[[0,2880000],[1440000,64000]]);
+assert.equal(find('tag','textarea').value,'Тест\n\nТест');
+flat(screen).filter(e=>e.textContent==='слово').at(-1).onclick();
+assert.equal(find('tag','audio').currentTime,90.5);
+console.log('Simulated UI passed');
+})()
