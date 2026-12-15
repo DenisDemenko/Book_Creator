@@ -46,7 +46,7 @@ MANIFEST_EN = {
 }
 
 # Усе, що потрібно, щоб сторінка відкрилась без звʼязку (шлях відносно області SW).
-SHELL_PATHS = ["./", "static/app.css", "static/app.js", "static/i18n.js", "static/sealed.js", "static/private.js", "manifest.webmanifest", "manifest.webmanifest?lang=en",
+SHELL_PATHS = ["./", "static/app.css", "static/app.js", "static/audio.js", "static/i18n.js", "static/sealed.js", "static/private.js", "manifest.webmanifest", "manifest.webmanifest?lang=en",
                "static/icons/icon-192.png", "static/icons/icon-512.png", "static/icons/apple-touch-icon.png",
                "static/icons/favicon-64.png"]
 

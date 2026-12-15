@@ -141,6 +141,12 @@ def build_router(deps: Deps) -> APIRouter:
         response.delete_cookie(COOKIE, path=deps.settings.base_path or "/")
         return {"paired": False}
 
+    @router.post("/audio")
+    def audio(request: Request, payload: dict[str, Any], s: Session = Depends(current)) -> Any:
+        if request.headers.get("content-type", "").split(";")[0] != "application/json":
+            raise StudioError("invalid_audio", "Очікується JSON.", 415)
+        return call(s, lambda c: c.audio(payload))
+
     @router.get("/limits")
     def limits(s: Session = Depends(current)) -> Any:
         data = call(s, lambda c: c.raw("GET", "/photo-drafts/limits"))

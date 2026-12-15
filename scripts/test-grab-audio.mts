@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { audioLedger, paidPlan, price, recognize, rates } from '../server/external/grabAudio';
+import { CreditWallet } from '../server/creditWallet';
+const db = new DatabaseSync(':memory:');
+db.exec(`CREATE TABLE credit_accounts(user_id TEXT PRIMARY KEY,available INTEGER,reserved INTEGER,updated_at TEXT);
+CREATE TABLE credit_ledger(id INTEGER PRIMARY KEY,user_id TEXT,kind TEXT,available_delta INTEGER,reserved_delta INTEGER,ref TEXT,idempotency_key TEXT UNIQUE,reason TEXT,operator TEXT,created_at TEXT);
+CREATE TABLE credit_reservations(job_key TEXT PRIMARY KEY,user_id TEXT,amount INTEGER,status TEXT,charged INTEGER,created_at TEXT,updated_at TEXT);`);
+const wallet=new CreditWallet(db as any);
+const audio=(uid:string, paid=false)=>audioLedger(db as any,uid,paid,1000);
+const keys={gemini:'test-gemini',deepseek:'test-deepseek'};
+const make=(s:number, paid=false)=>({engine:'gemini',hourly:249600,recording:randomUUID(),offset:0,paid,micro:1000,mode:'verbatim',language:'uk-UA',pcm:Buffer.alloc(32000*s).toString('base64')});
+const ok=async()=>({text:'Тест',words:[]});
+const fail=async()=>{throw Error('timeout')};
+const a=audio('free'), b=audio('paid',true);
+const part=make(90);
+await assert.rejects(a.run(part,keys,fail),/timeout/);
+assert.equal(a.status().remaining,1200*16000);
+const started=a.run(part,keys,ok);
+await assert.rejects(a.run(make(5),keys,ok),/прийнято/);
+await started;
+await assert.rejects(a.run(part,keys,ok),/прийнято/);
+for(let i=1;i<13;i++) await a.run({...part,offset:i*90*16000},keys,ok);
+await a.run(make(30),keys,ok);
+assert.equal(audio('free').status().remaining,0);
+await assert.rejects(a.run(make(1),keys,ok),/часу/);
+assert.equal(audio('other').status().remaining,1200*16000);
+assert.equal(wallet.getBalance('free').available,0);
+await assert.rejects(b.run(make(30,true),keys,ok),/балів/);
+wallet.grant('paid',300,'test','test');
+await assert.rejects(b.run(make(10,true),keys,fail),/timeout/);
+assert.equal(b.status().balance,300);
+assert.equal(wallet.getBalance('paid').reserved,0);
+const p=make(90,true);
+for(let i=0;i<40;i++) await b.run({...p,offset:i*90*16000},keys,ok);
+assert.equal(b.status().balance,50);
+assert.equal(price(3600*16000,1000),250);
+assert.equal(price(1200*16000,1000),84);
+for(const plan of ['start','pro','ultra','team','free']) {
+ const sub={plan,status:'active',currentPeriodEnd:'2099-01-01'};
+ assert.equal(paidPlan(sub),plan!=='free');
+ assert.equal(paidPlan({...sub,currentPeriodEnd:'2000-01-01'}),false);
+}
+const original=globalThis.fetch;
+const prior=process.env.DEEPSEEK_ASR_PRICE;
+process.env.DEEPSEEK_ASR_PRICE='promo';
+try {
+ globalThis.fetch=async(_,opts)=>{
+  const payload=JSON.parse(String(opts?.body));
+  assert.equal(payload.model,'gemini-transcribe-1');
+  const buf=Buffer.from(payload.input[0].data,'base64');
+  assert.equal(buf.readUInt32LE(24),16000);
+  assert.equal(buf.length,32044);
+  return Response.json({status:'completed',steps:[{type:'model_output',content:[{text:'Привіт',annotations:[{type:'word_info',text:'Привіт',start_offset:'0.5s',speaker:'1'}]}]}]});
+ };
+ const out=await recognize(Buffer.alloc(32000),'verbatim','uk-UA');
+ assert.equal(out.words[0].time,0.5);
+ assert.equal(out.text,'Привіт');
+ let requests=0;
+ globalThis.fetch=async(url,opts)=>{
+  requests++;
+  assert.equal(url,'https://api.deepseek.com/v1/tools/asr');
+  assert.equal(new Headers(opts?.headers).get('authorization'),'Bearer test-deepseek');
+  const body=opts?.body as FormData;
+  const file=body.get('file') as File;
+  assert.equal(file.type,'audio/wav');
+  const bytes=Buffer.from(await file.arrayBuffer());
+  assert.equal(bytes.readUInt32LE(24),16000);
+  assert.equal(bytes.readUInt32LE(40),bytes.length-44);
+  assert.equal(body.has('language'),false);
+  return Response.json({text:'Hello',duration_ms:(bytes.length-44)/32});
+ };
+ const ds=(language:string,paid=false)=>({...make(90,paid),engine:'deepseek',language,hourly:rates().deepseek});
+ const trial=audio('combined');
+ await trial.run(make(90),keys,ok);
+ for(const language of ['en-US','ru-RU']) {
+   const result=await trial.run(ds(language),{deepseek:keys.deepseek});
+   assert.equal(result.text,'Hello');
+   assert.equal(result.cost,0);
+ }
+ assert.equal(trial.status().remaining,(1200-270)*16000);
+ for(const language of ['uk-UA','']) await assert.rejects(trial.run(ds(language),keys),/DeepSeek/);
+ await assert.rejects(trial.run({...ds('ru-RU'),mode:'smart'},keys),/DeepSeek/);
+ await assert.rejects(trial.run(ds('ru-RU'),{gemini:keys.gemini}),/налаштовано/);
+ await assert.rejects(trial.run({...ds('en-US'),hourly:1},keys),/Тариф/);
+ assert.equal(requests,2);
+ assert.equal(price(3600*16000,1000,'deepseek'),76);
+ const account=audio('ds',true), job=ds('en-US',true);
+ wallet.grant('ds',300,'grant-ds','trial');
+ await account.run(job,keys);
+ await assert.rejects(account.run({...job,engine:'gemini',hourly:249600,offset:90*16000},keys),/розрахунок/);
+ for(let i=1;i<40;i++) await account.run({...job,offset:i*90*16000},keys,ok);
+ assert.equal(account.status().balance,224);
+ globalThis.fetch=async()=>Response.json({error:'busy'},{status:429});
+ await assert.rejects(account.run(ds('ru-RU',true),keys),/перевантажено/);
+ assert.equal(account.status().balance,224);
+ assert.equal(wallet.getBalance('ds').reserved,0);
+ process.env.DEEPSEEK_ASR_PRICE='list';
+ assert.equal(price(3600*16000,1000,'deepseek'),151);
+ await assert.rejects(account.run(job,keys),/Тариф/);
+} finally {
+ if (prior===undefined) delete process.env.DEEPSEEK_ASR_PRICE; else process.env.DEEPSEEK_ASR_PRICE=prior;
+ globalThis.fetch=original; db.close();
+}
+console.log('GrabFusion audio tests passed');

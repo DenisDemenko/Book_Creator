@@ -207,6 +207,7 @@ export async function createBookFromManuscript(p: {
   bookTitle: string;
   chapterTitle: string;
   items: InboxItem[];
+  audioText?: string;
   photoChapters?: DraftModule[];
   bookSynopsis?: string | null;
   bookConcept?: string | null;
@@ -217,7 +218,7 @@ export async function createBookFromManuscript(p: {
 }): Promise<{ bookId: string; chapterTitle: string; pages: number } | null> {
   const text = p.photoChapters
     ? p.photoChapters.flatMap((chapter) => chapter.lessons).find((lesson) => lesson.body?.trim())?.body ?? ''
-    : joinManuscriptPages(p.items.map((i) => i.text));
+    : p.audioText ?? joinManuscriptPages(p.items.map((i) => i.text));
   const photoBookId = p.photoChapters
     ? 'BK-GF-' + createHash('sha256').update(p.ownerId + ':' + p.batchId).digest('hex').slice(0, 24)
     : undefined;
@@ -231,7 +232,7 @@ export async function createBookFromManuscript(p: {
     authorRole: p.ownerRole as UserRole,
     now: previous ? Date.parse(previous.createdAt) : Date.now(),
     bookId: photoBookId,
-    pageCount: p.items.length,
+    pageCount: p.audioText ? 1 : p.items.length,
     photoBook: !!p.photoChapters,
   });
   if (!built) return null;
@@ -247,6 +248,7 @@ export async function createBookFromManuscript(p: {
     book.targetAudience = p.bookAudience?.trim() || undefined;
   }
   const saved = previous ?? await saveBook({ book: book as unknown as Record<string, unknown>, ownerId: p.ownerId });
+  if (p.audioText) return { bookId: saved.id, chapterTitle: p.chapterTitle, pages: 1 };
   for (const item of p.items) {
     if (!item.grabFusion) continue;
     const asset = await getAsset(item.assetId);

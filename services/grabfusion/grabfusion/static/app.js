@@ -103,10 +103,11 @@ async function downscale(file, maxSide) {
 
 /* ---------- навігація ---------- */
 function go(view) {
+  if (state.view === 'audio' && view !== 'audio') leaveAudio();
   if (state.view === 'prototype' && view !== 'prototype') leavePrototype();
   if (state.view === 'draft' && view !== 'draft') clearInstructionDrawing();
   state.view = view; clearTimeout(pollTimer);
-  document.getElementById('btn-back').hidden = view !== 'draft' && view !== 'private-draft' && view !== 'prototype' && view !== 'drawing-material';
+  document.getElementById('btn-back').hidden = view !== 'audio' && view !== 'draft' && view !== 'private-draft' && view !== 'prototype' && view !== 'drawing-material';
   document.getElementById('btn-logout').hidden = !state.user;
   render();
 }
@@ -115,7 +116,7 @@ function render(force) {
   if (state.editing && state.view === 'draft') { state.needsRender = true; return; }
   state.needsRender = false;
   app.replaceChildren();
-  const v = { pair: viewPair, choose: viewChoose, 'choose-course': viewChooseCourse, list: viewList, prototype: viewPrototype, 'drawing-material': viewDrawingMaterial, create: viewCreate, draft: viewDraft, 'private-draft': viewPrivateDraft, boot: () => h('p', { class: 'muted', text: tr('Завантаження…') }), offline: viewOffline }[state.view];
+  const v = { audio: viewAudio, pair: viewPair, choose: viewChoose, 'choose-course': viewChooseCourse, list: viewList, prototype: viewPrototype, 'drawing-material': viewDrawingMaterial, create: viewCreate, draft: viewDraft, 'private-draft': viewPrivateDraft, boot: () => h('p', { class: 'muted', text: tr('Завантаження…') }), offline: viewOffline }[state.view];
   titleEl.textContent = state.view === 'draft' && state.draft ? (state.draft.title || tr('Чернетка без назви')) : state.view === 'private-draft' && state.privateDraft ? (state.privateDraft.title || tr('Приватна чернетка')) : 'GrabFusion';
   app.append(v());
 }
@@ -490,6 +491,9 @@ function viewDrawingMaterial() {
 
 function viewList() {
   const box = h('div');
+  box.append(h('section', {class:'card'}, h('h3',{text:grabLanguage==='en'?'Audio → Text':'Аудіо → Текст'}),
+    h('p',{class:'muted',text:grabLanguage==='en'?'Gemini / DeepSeek · Record or import audio':'Gemini / DeepSeek · Запишіть голос або виберіть файл'}),
+    h('button',{class:'primary',onclick:()=>go('audio'),text:grabLanguage==='en'?'Transcribe':'Транскрибувати'})));
   box.append(h('div', { class: 'row', style: 'margin-bottom:12px' }, h('h2', { class: 'grow', text: tr('Чернетки') }),
     h('button', { class: 'primary', id: 'btn-new', text: tr('Нова чернетка'), onclick: () => go('choose') })));
   box.append(h('section', { class: 'card' },

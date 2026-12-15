@@ -212,6 +212,7 @@ export interface PhotoDraftSinks {
     bookTitle: string;
     chapterTitle: string;
     items: InboxItem[];
+    audioText?: string;
     photoChapters?: DraftModule[];
     bookSynopsis?: string | null;
     bookConcept?: string | null;
@@ -618,6 +619,48 @@ export function registerPhotoDraftRoutes(app: Express, deps: PhotoDraftDeps): vo
       ).catch((err) => console.error('[photoDrafts] запис опису:', err));
     });
   };
+
+  app.post(`${BASE}/audio`, auth, requirePermission('canUseAi'), async (req, res) => {
+    res.setHeader('Cache-Control','no-store');
+    const uid = owner(req);
+    try {
+      if (req.body?.action === 'book') {
+        const p = req.principal as { name?: string; role?: string };
+        const audioText = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+        const title = String(req.body.title || '').trim().slice(0,120) || 'GrabFusion';
+        if (!audioText || audioText.length > 200000 || !deps.sinks?.createManuscriptBook) {
+          res.status(400).json({kind:'invalid_text',error:'Перевірте текст (до 200 000 знаків).'}); return;
+        }
+        const made = await deps.sinks.createManuscriptBook({ownerId:uid,ownerName:p.name || '',ownerRole:p.role || 'writer',
+          bookTitle:title,chapterTitle:title,items:[],audioText,batchId:randomUUID(),tokenId:req.externalTokenId});
+        if (!made) throw new Error('empty book');
+        res.json({studioUrl:'/projects/'+encodeURIComponent(made.bookId)+'/editor?from=grabfusion'}); return;
+      }
+      const {getDb} = await import('../db');
+      const {resolveSubscription} = await import('../subscriptions');
+      const {creditsEnabled,syncCredits} = await import('../creditGate');
+      const {getPricingConfig} = await import('../taxPricing');
+      const {audioLedger,paidPlan,rates} = await import('./grabAudio');
+      const db=getDb();
+      if (!db || !creditsEnabled()) {
+        res.status(503).json({kind:'audio_disabled',error:'Транскрибацію ще не налаштовано.'}); return;
+      }
+      const {platformKeyFor}=await import('../platformKeys');
+      const keys={
+        gemini:await platformKeyFor('gemini') || process.env.GEMINI_API_KEY?.trim(),
+        deepseek:await platformKeyFor('deepseek') || process.env.DEEPSEEK_API_KEY?.trim()
+      };
+      const paid=paidPlan(await resolveSubscription(uid));
+      if (paid) await syncCredits(uid);
+      const ledger=audioLedger(db,uid,paid,Math.round(getPricingConfig().usdPerCredit*1e6));
+      res.json(req.body?.action==='status' ? {
+        ...ledger.status(), rates:rates(), enabled:{gemini:!!keys.gemini,deepseek:!!keys.deepseek}
+      } : await ledger.run(req.body,keys));
+    } catch(e:any) {
+      const status = e.code==='IMAGE_CREDITS_LOW' ? 402 : [400,402,409,422,502,503].includes(e.status) ? e.status : 500;
+      res.status(status).json({kind:'audio_error',error:status===500 ? 'Помилка обробки. Перевірте з’єднання.' : e.message});
+    }
+  });
 
   app.get(`${BASE}/limits`, auth, (_req, res) => {
     res.json({ contractVersion: PHOTO_DRAFT_CONTRACT_VERSION, limits: PHOTO_DRAFT_LIMITS });

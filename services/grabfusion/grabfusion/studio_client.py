@@ -60,6 +60,9 @@ class StudioClient:
         """Сире тіло відповіді (для проксі: не губить поля, яких ще не знає модель)."""
         return self._request(method, path, json=json, params=params)
 
+    def audio(self, payload: dict[str, Any]) -> Any:
+        return self._parse(self._http.post("/photo-drafts/audio", json=payload, timeout=85.0))
+
     def raw_bytes(self, method: str, path: str, *, content: bytes, content_type: str = "application/octet-stream") -> Any:
         """Тіло — байти (запечатаний конверт для черги «на мій сервер», журнал #550): сервіс їх не читає й не зберігає."""
         resp = self._http.request(method, path, content=content, headers={"Content-Type": content_type})
