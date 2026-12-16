@@ -1,0 +1,52 @@
+.tw-pages {container-type:inline-size; min-width:0; font:14px/1.45 system-ui,sans-serif; color:#dce6f2; --tp:#a2e5d1; --line:#556578; --panel:#172334; --soft:#25374a}
+[data-theme=light] .tw-pages {color:#233345;--tp:var(--fl-accent,#006248);--line:#bdcbd4;--panel:var(--fl-paper,white);--soft:var(--fl-tint,#def4ea)}
+.tw-pages * {box-sizing:border-box}
+.tw-pages p {margin:8px 0 12px; font-size:13px; line-height:1.5}
+.tw-bar,.tw-tabs {display:flex; flex-wrap:wrap; gap:6px;align-items:center;justify-content:space-between}
+.tw-bar strong {font-size:17px}
+.tw-tabs {margin-bottom:10px;display:grid;grid-template-columns:repeat(4,1fr)}
+.tw-tabs button,.tw-bar button,.tw-tools>button,.tw-tools p button,.tw-tools select {border:1px solid var(--line);border-radius:8px;padding:8px;color:inherit;background:var(--panel);font:600 13px system-ui;min-height:40px;min-width:0}
+.tw-pages button {cursor:pointer}
+.tw-pages :is(button,select,input):focus-visible {outline:3px solid #3385ef;outline-offset:2px}
+.tw-tabs button[aria-pressed=true],.tw-bar button[aria-pressed=true] {color:var(--tp);background:var(--soft);border-color:var(--tp)}
+.tw-grid {display:grid;grid-template-columns:minmax(0,1.4fr) minmax(260px,1fr);gap:12px;align-items:start}
+.tw-desk {padding:clamp(9px,3cqw,22px);background:#dce4e8;border-radius:12px}
+.tw-sheet {width:100%;max-width:485px;margin:auto; padding:7%;box-shadow:0 2px 10px #1a2a3821;overflow-wrap:anywhere;font-size:clamp(14px,3.5cqw,17px);line-height:1.44}
+.tw-running {display:flex;justify-content:space-between;border-bottom:1px solid #96a6ac;padding-bottom:7px;letter-spacing:1px;text-transform:uppercase;font:600 11px system-ui}
+.tw-sheet h4 {margin:14px 0 10px;font-family:inherit;font-size:1.42em;line-height:1.2;font-weight:600}
+.tw-sheet p {font:inherit;margin:10px 0}
+.tw-sheet [data-sample] {display:block;width:100%;min-height:36px;padding:6px 8px;margin:9px 0;background:none;border:0;color:inherit;font:inherit;text-align:left;white-space:pre-line;outline:1px dashed #889ba9;outline-offset:1px;box-shadow:none!important}
+.tw-sheet [data-sample][aria-pressed=true] {outline:2px solid var(--fl-accent,#007459);outline-offset:2px}
+.tw-sheet [data-sample]:focus-visible {outline:3px solid #246ad2;outline-offset:3px}
+.tw-sheet [data-sample=Epigraph],.tw-sheet [data-sample=InnerThought] {font-style:italic;text-align:right}
+.tw-sheet [data-sample=Quote] {border-left:3px solid currentColor;padding-left:14px}
+.tw-sheet [data-sample=Letter] {font-family:Georgia,serif;font-style:italic;padding:12px}
+.tw-sheet [data-sample=ChatMessage] {width:84%;margin-left:auto;border-radius:10px}
+.tw-sheet :is([data-sample=Footnote],[data-sample=Caption],[data-sample=LocationTime],[data-sample=Lore]) {font-size:.86em}
+.tw-sheet [data-sample=Evidence] {font: .89em/1.5 monospace}
+.tw-sheet [data-sample=KeyIdea] {font-weight:bold}
+.tw-sheet [data-sample=Caption] {text-align:center}
+.tw-sheet svg {width:100%;height:auto;display:block}
+.tw-stamp {border:1px solid currentColor;margin-top:22px;padding:6px;font-size:12px;text-align:center}
+.tw-tools {border:1px solid var(--line);background:var(--panel);padding:13px;border-radius:12px;min-width:0}
+.tw-tools>label {font-weight:600}
+.tw-tools>label select {display:block;margin-top:6px;width:100%;color:var(--tp)}
+.tw-tools [data-block-bg-row] {display:block;padding:0;background:transparent!important;border:0}
+.tw-tools [data-block-bg-row]>div {display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.tw-tools [data-block-bg-row] :is(button,label,select) {border:1px solid var(--line);min-height:36px;font:600 12px system-ui;border-radius:6px;color:inherit;cursor:pointer}
+.tw-tools [data-block-bg-row] :is(button,label):not([data-block-bg-color]) {display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:5px 9px;background:var(--panel)}
+.tw-tools [data-block-bg-row] [aria-pressed=true] {outline:2px solid var(--tp);outline-offset:1px}
+.tw-tools [data-block-bg-color] {width:36px;display:grid;place-items:center}
+.tw-tools [data-block-bg-color] svg {color:#162a39}
+.tw-tools input[type=color] {width:24px;height:22px}
+@container (max-width:650px) {
+ .tw-grid {grid-template-columns:minmax(0,1fr);gap:8px}
+ .tw-tools {padding:10px}
+ .tw-sheet {padding:6%}
+ .tw-tabs {grid-template-columns:repeat(2,1fr)}
+}
+.tw-near {display:none}
+@container (max-width:650px) {
+ .tw-near {display:block;border:1px solid var(--line);margin-bottom:12px;padding:5px;overflow-wrap:anywhere}
+ .tw-excerpt {padding:7px;white-space:pre-line;font-size:13px}
+}

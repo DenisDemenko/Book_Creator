@@ -111,18 +111,32 @@ await page.waitForSelector('[data-template-error]');
 t('зрозуміле повідомлення, а не крах', /не файл DesignCraft/.test((await page.textContent('[data-template-error]')) || ''));
 
 console.log('\nФон блоків');
+const sampleSelect = '[data-block-backgrounds] select[aria-label="Тип блоку"]';
+const ids = await page.locator(sampleSelect + ' option').evaluateAll(nodes => nodes.map(node => node.getAttribute('value')!));
+t('усі 13 типів доступні', new Set(ids).size === 13);
+for (const id of ids) {
+  await page.selectOption(sampleSelect, id);
+  t('активний уривок ' + id, await page.locator(`[data-sample="${id}"][aria-pressed="true"]`).count() === 1);
+}
+await page.click('.tw-tabs button:first-child');
+await page.click('[data-sample="Epigraph"]');
+t('вибір на сторінці змінює панель', await page.inputValue(sampleSelect) === 'Epigraph');
+await page.click('[data-sample="Quote"]');
 const row = (id: string) => `[data-block-bg-row="${id}"]`;
 await page.click(`${row('Quote')} [data-block-bg-color="#DDEBF7"]`);
 let bg = (await book()).layoutConfig.blockBackgrounds;
 t('колір із палітри записується в книгу', bg?.Quote?.color === '#DDEBF7' && bg.Quote.opacity === 1, JSON.stringify(bg));
 await page.selectOption(`${row('Quote')} [data-block-bg-opacity]`, '0.6');
 t('насиченість 60%', (await book()).layoutConfig.blockBackgrounds.Quote.opacity === 0.6);
+await page.selectOption(sampleSelect, 'ChatMessage');
 await page.click(`${row('ChatMessage')} [data-block-bg-none]`);
 t('«без фону» зберігається як color:null', (await book()).layoutConfig.blockBackgrounds.ChatMessage.color === null);
+await page.selectOption(sampleSelect, 'Letter');
 await page.fill(`${row('Letter')} [data-block-bg-custom]`, '#ff8800').catch(async () => {
   await page.$eval(`${row('Letter')} [data-block-bg-custom]`, (el: any) => { el.value = '#ff8800'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
 });
 t('свій колір (HEX) записується у верхньому регістрі', (await book()).layoutConfig.blockBackgrounds.Letter?.color === '#FF8800');
+await page.selectOption(sampleSelect, 'Quote');
 await page.click(`${row('Quote')} [data-block-bg-default]`);
 bg = (await book()).layoutConfig.blockBackgrounds;
 t('«за шаблоном» прибирає опцію цього блоку, решта лишається', !bg.Quote && bg.ChatMessage && bg.Letter);

@@ -1,3 +1,4 @@
+import { TemplatePages } from './TemplatePages';
 import React, { useRef, useState } from 'react';
 import { Check, Download, Loader2, Palette, RotateCcw, Upload } from 'lucide-react';
 import type { Book } from '../../types';
@@ -36,7 +37,7 @@ async function errorText(res: Response, fallback: string): Promise<string> {
  * Власний шаблон через DesignCraft і фони блоків — у розділі «Шаблон верстки».
  *
  *   1. «Завантажити копію» — `.designcraft` з усіма стилями поточного шаблону й зразками тексту;
- *   2. автор відкриває його в DesignCraft, правит стилі абзаців і зберігає файл на диск;
+ *   2. автор відкриває його в DesignCraft, змінює стилі абзаців і зберігає файл на диск;
  *   3. «Завантажити користувацький шаблон» — Студія читає стилі з файла й застосовує їх до книги.
  * Фон блоків (цитата, лист, чат…) задається опціями й діє поверх будь-якого шаблону.
  */
@@ -143,12 +144,12 @@ export const TemplateWorkshop: React.FC<Props> = ({ book, activeThemeId, onUpdat
     const none = current?.color === null;
     return (
       <div key={id} data-block-bg-row={id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">
-        <span className="w-44 shrink-0 text-[11px] font-bold text-slate-200">{labelUk}</span>
+        <span className="sr-only">{labelUk}</span>
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             title="За шаблоном"
-            data-block-bg-default
+            data-block-bg-default aria-pressed={!current}
             onClick={() => setBackground(id, undefined)}
             className={`h-6 rounded-md border px-2 text-[10px] font-bold ${!current ? 'border-amber-500/70 text-amber-200' : 'border-slate-700 text-slate-400 hover:border-slate-500'}`}
           >
@@ -157,7 +158,7 @@ export const TemplateWorkshop: React.FC<Props> = ({ book, activeThemeId, onUpdat
           <button
             type="button"
             title="Без фону"
-            data-block-bg-none
+            data-block-bg-none aria-pressed={none}
             onClick={() => setBackground(id, { color: null })}
             className={`h-6 rounded-md border px-2 text-[10px] font-bold ${none ? 'border-amber-500/70 text-amber-200' : 'border-slate-700 text-slate-400 hover:border-slate-500'}`}
           >
@@ -168,7 +169,7 @@ export const TemplateWorkshop: React.FC<Props> = ({ book, activeThemeId, onUpdat
               key={p.id}
               type="button"
               title={p.labelUk}
-              data-block-bg-color={p.color}
+              data-block-bg-color={p.color} aria-pressed={color === p.color} aria-label={p.labelUk}
               onClick={() => setBackground(id, { color: p.color, opacity })}
               style={{ backgroundColor: p.color }}
               className={`h-6 w-6 rounded-md border ${color === p.color ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-slate-600'}`}
@@ -180,7 +181,7 @@ export const TemplateWorkshop: React.FC<Props> = ({ book, activeThemeId, onUpdat
             <Palette className="h-3 w-3" /> свій
             <input
               type="color"
-              data-block-bg-custom
+              data-block-bg-custom aria-label="Свій колір"
               value={color || '#F5EFE0'}
               onChange={(e) => setBackground(id, { color: e.target.value.toUpperCase(), opacity })}
               className="h-4 w-5 cursor-pointer border-0 bg-transparent p-0"
@@ -200,23 +201,18 @@ export const TemplateWorkshop: React.FC<Props> = ({ book, activeThemeId, onUpdat
             </select>
           )}
         </div>
-        <span
-          className="ml-auto max-w-[11rem] truncate rounded px-2 py-0.5 text-[10px] italic text-slate-800"
-          style={{ backgroundColor: color ? `${color}${Math.round(opacity * 255).toString(16).padStart(2, '0')}` : 'transparent', color: color ? '#1f2937' : '#64748b' }}
-        >
-          Зразок тексту блоку
-        </span>
       </div>
     );
   };
 
   return (
     <div className="space-y-5 border-t border-slate-800 pt-5" data-template-workshop>
+      <TemplatePages key={book.id} backgrounds={backgrounds} custom={custom} baseId={baseId} controls={row} reset={resetBackgrounds} />
       <div>
         <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Власний шаблон через DesignCraft</div>
         <p className="text-[11px] text-slate-400 max-w-3xl">
-          Візьміть копію поточного шаблону, правте його стилі в DesignCraft і завантажте назад — книга верстатиметься вашими стилями.
-          Правте <b className="text-slate-200">стилі абзаців</b> (шрифт, розмір, відступи, колір тексту, фон і рамку). Не перейменовуйте й не видаляйте стилі: Студія читає їх за назвами.
+          Візьміть копію поточного шаблону, змініть його стилі в DesignCraft і завантажте назад — книга верстатиметься вашими стилями.
+          Змінюйте <b className="text-slate-200">стилі абзаців</b> (шрифт, розмір, відступи, колір тексту, фон і рамку). Не перейменовуйте й не видаляйте стилі: Студія читає їх за назвами.
         </p>
         {custom && (
           <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-100" data-custom-template-active>
@@ -250,7 +246,7 @@ export const TemplateWorkshop: React.FC<Props> = ({ book, activeThemeId, onUpdat
         <li className="flex gap-3">
           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-800 text-[10px] font-bold">2</span>
           <div className="min-w-0 flex-1">
-            <b className="text-white">Відкрийте файл у DesignCraft і правте стилі.</b> Потім збережіть його на диск (Файл → Зберегти як…). Текст у файлі — лише зразок, у книгу він не потрапляє.
+            <b className="text-white">Відкрийте файл у DesignCraft і змініть стилі.</b> Потім збережіть його на диск (Файл → Зберегти як…). Текст у файлі — лише зразок, у книгу він не потрапляє.
             <div className="mt-1.5">
               <OpenDesignCraftOnlyButton compact />
             </div>
@@ -309,21 +305,6 @@ export const TemplateWorkshop: React.FC<Props> = ({ book, activeThemeId, onUpdat
         </li>
       </ol>
 
-      <div data-block-backgrounds>
-        <div className="mb-1 flex flex-wrap items-center gap-2">
-          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Фон блоків · усі шаблони</div>
-          {Object.keys(backgrounds).length > 0 && (
-            <button type="button" onClick={resetBackgrounds} data-block-bg-reset className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:border-slate-500">
-              <RotateCcw className="h-3 w-3" /> Скинути всі
-            </button>
-          )}
-        </div>
-        <p className="mb-2 text-[11px] text-slate-400 max-w-3xl">
-          Оберіть фон для кожного блоку тексту: колір із палітри, свій колір або «без фону». Налаштування діє поверх будь-якого шаблону (вбудованого чи власного) і зберігається в книзі.
-          Видно в DesignCraft у блоках, які є в тексті книги; браузерний експорт Студії фону блоків не малює.
-        </p>
-        <div className="grid grid-cols-1 gap-2">{BLOCK_BACKGROUND_TARGETS.map((b) => row(b.id, b.labelUk))}</div>
-      </div>
     </div>
   );
 };
