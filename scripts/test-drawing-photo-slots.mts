@@ -59,3 +59,23 @@ const movedExport=await mergeEngineeringAppendices(base,[{name:'fixture',bytes,m
 assert.equal(movedExport.totalPages,2);
 assert.deepEqual((await PDFDocument.load(movedExport.bytes)).getPage(1).getSize(),source.getSize());
 console.log('Moved slot: blank area, overlap, page bounds and vector sheet size regression.');
+
+// GrabFusion's preview renders both filled slots without changing page numbering or the source.
+const {drawingPreview}=await import('../src/utils/engineeringAppendices');
+const fixture=await PDFDocument.create();
+for(let i=0;i<2;i++)fixture.addPage([1190.55,841.89]);
+const original=await fixture.save(),before=original.slice();
+const plan=[1,2].map(sheet=>({sheet,slots:[{number:1,x:925,y:500,width:196,height:151},{number:2,x:925,y:335,width:196,height:151}]}));
+const previewInput={name:'Plate.pdf',bytes:original,photoSlots:plan,materials:[
+  {...material,text:'Текст'},
+  {...material,id:'two',slot:2,text:'Перевірка українського підпису до креслення пластини. Розміри в мм.'}
+]};
+const preview=await drawingPreview(previewInput,font);
+assert.deepEqual(original,before);
+const rendered=await PDFDocument.load(preview);
+assert.equal(rendered.getPageCount(),2);
+assert.equal(rendered.getPage(0).getWidth(),1190.55);
+assert.ok(rendered.getPage(0).node.Contents());
+assert.ok(!rendered.getPage(1).node.Contents());
+await assert.rejects(()=>drawingPreview({...previewInput,materials:[material,material]},font));
+console.log('GrabFusion preview: two occupied blocks, source intact, page 2 unchanged.');

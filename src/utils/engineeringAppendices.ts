@@ -110,12 +110,17 @@ async function embedMaterialImage(book:PDFDocument,source:string){
  throw Error('Некоректне фото матеріалу.');
 }
 async function drawPhotoSlot(book:PDFDocument,page:Page,slot:PhotoSlot,font:PDFFont|undefined,m?:SheetMaterial){
- const blue=rgb(.08,.32,.78), pad=6, size=8, leading=10;
+ const blue=rgb(.08,.32,.78), pad=6;
  page.drawRectangle({x:slot.x,y:slot.y,width:slot.width,height:slot.height,borderColor:blue,borderWidth:1.1});
  if(!m)return; // Empty editable target, no text crosses its verified blank area.
  if(!font)throw Error('Шрифт матеріалів недоступний.');
  const clean=m.text.replace(/[\t\u0000-\u0008\u000b-\u001f\u007f]/g,' ');
- const rows=clean.trim()?wrapNote(clean,font,slot.width-pad*2,size):[];
+ let size=8, leading=10;
+ let rows=clean.trim()?wrapNote(clean,font,slot.width-pad*2,size):[];
+ while(size>5 && rows.length*leading+pad*2+(m.image?30+pad:0)>slot.height){
+  size-=.5;leading=size*1.25;
+  rows=wrapNote(clean,font,slot.width-pad*2,size);
+ }
  const textHeight=rows.length*leading;
  const contentHeight=slot.height-pad*2-(rows.length?textHeight+(m.image?pad:0):0);
  if(contentHeight<(m.image?30:0))throw Error('Підпис не вміщується в синій блок. Скоротіть текст або додайте матеріал після креслення.');
@@ -180,3 +185,25 @@ export async function mergeEngineeringAppendices(bookBytes: Uint8Array, appendic
   return {bytes,bookPages,totalPages:next-1,ranges};
 }
 
+
+/** GrabFusion preview keeps all original page numbers. Attachments follow the numbered sheets. */
+export async function drawingPreview(input:DrawingAppendix, fontBytes:Uint8Array){
+  const {doc,info}=await loadAppendix(input);
+  doc.registerFontkit(fontkit);
+  const font=await doc.embedFont(fontBytes);
+  const occupied=new Set<string>();
+  let index=0;
+  for(const material of input.materials??[]){
+    const {sheet,slot}=material;
+    if(!Number.isInteger(sheet)||sheet<1||sheet>info.pages)throw Error('Аркуш не знайдено.');
+    if(slot===undefined){await addMaterialPage(doc,font,material,++index);continue;}
+    const page=doc.getPage(sheet-1);
+    const plan=input.photoSlots?.find(row=>row.sheet===sheet);
+    const box=checkSlots(plan?.slots??[],{...page.getSize(),rotation:page.getRotation().angle}).find(b=>b.number===slot);
+    const key=sheet+':'+slot;
+    if(!box||occupied.has(key))throw Error('Перевірте розміщення матеріалу в синьому блоці.');
+    occupied.add(key);
+    await drawPhotoSlot(doc,page,box,font,material);
+  }
+  return doc.save({updateFieldAppearances:false,addDefaultPage:false});
+}

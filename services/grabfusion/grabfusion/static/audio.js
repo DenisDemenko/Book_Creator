@@ -442,8 +442,11 @@ function destinationPicker(t,transcript,session,locked,setBusy) {
         for(const sheet of d.sheets) {
           const name=t('Аркуш ','Sheet ')+sheet.number;
           item.fields.push({id:String(sheet.number),title:name+t(' · окрема сторінка',' · new page')});
-          for(const slot of sheet.slots||[]) if(!(sheet.occupied||[]).includes(slot.number))
-            item.fields.push({id:sheet.number+':'+slot.number,title:name+t(' · блок ',' · block ')+slot.number});
+          for(const slot of sheet.slots||[]) {
+            const occupied=(sheet.occupied||[]).includes(slot.number);
+            item.fields.push({id:sheet.number+':'+slot.number,occupied,
+              title:name+t(' · блок ',' · block ')+slot.number+(occupied?t(' · доповнити',' · append'):'')});
+          }
         }
       }
       current=item;
@@ -472,7 +475,9 @@ function destinationPicker(t,transcript,session,locked,setBusy) {
         if([...text].length>max) throw new Error(t('Ліміт символів — ','Character limit — ')+max);
         form.set('sheet',sheet);form.set('digest',revision);form.set('text',text);
         if(slot) form.set('slot',slot);
-        const saved=await api('POST',path(id)+'/materials',form,true);
+        const saved=destination.occupied
+          ? await appendDrawingText(id,revision,sheet,slot,text)
+          : await api('POST',path(id)+'/materials',form,true);
         savedDrawing={bookId:id,digest:revision,title,sheet,id:saved.id,afterSave:true};
       } else await api('POST','/audio',{action:'place',kind:kind.value,id,revision,field:field.value,text});
       reset();items=[];work.hidden=true;kind.value='';refresh.hidden=true;
@@ -487,7 +492,20 @@ function destinationPicker(t,transcript,session,locked,setBusy) {
 }
 
 // The editor reloads the stored material, including for a previous visit to this sheet.
-function drawingTextDialog({bookId,digest,title,sheet,id,afterSave=false}) {
+async function appendDrawingText(bookId,digest,sheet,slot,addition) {
+  const url='/drawing-materials/books/'+encodeURIComponent(bookId)+'/materials';
+  const {materials}=await api('GET',url+'?digest='+encodeURIComponent(digest));
+  const row=materials.find(m=>m.sheet===Number(sheet)&&m.slot===Number(slot));
+  const en=grabLanguage==='en';
+  if(!row)throw Error(en?'Refresh the sheet list.':'Оновіть перелік аркушів.');
+  const text=[row.text,addition.trim()].filter(Boolean).join('\n\n');
+  if([...text].length>260)throw Error(en?'Maximum 260 characters including existing text.':'У блоці можна зберегти до 260 символів разом із попереднім текстом.');
+  return api('PUT',url+'/'+encodeURIComponent(row.id),{digest,sheet:row.sheet,slot:row.slot,expectedText:row.text,text});
+}
+function drawingPreviewUrl(bookId,digest,sheet) {
+  return 'api/drawing-materials/books/'+encodeURIComponent(bookId)+'/pdf?digest='+encodeURIComponent(digest)+'#page='+Number(sheet);
+}
+function drawingTextDialog({bookId,digest,title,sheet,id,selectedSlot,afterSave=false}) {
   const t=(uk,en)=>grabLanguage==='en'?en:uk;
   const url='/drawing-materials/books/'+encodeURIComponent(bookId);
   const heading=title+' · '+t('Аркуш ','Sheet ')+sheet;
@@ -510,7 +528,7 @@ function drawingTextDialog({bookId,digest,title,sheet,id,afterSave=false}) {
       const result=await api('GET',url+'/materials?digest='+encodeURIComponent(digest));
       if(!box.open)return;
       const rows=result.materials.filter(m=>m.sheet===Number(sheet));
-      const selected=id?rows.find(m=>m.id===id):rows.at(-1);
+      const selected=id?rows.find(m=>m.id===id):selectedSlot?rows.find(m=>m.slot===Number(selectedSlot)):rows.at(-1);
       if(!selected) throw Error(t('На аркуші немає доступного матеріалу.','No saved material on this sheet.'));
       status.textContent='';
       const list=h('select',{'aria-label':t('Матеріал аркуша','Sheet material'),style:'width:100%'});
@@ -550,7 +568,7 @@ function drawingTextDialog({bookId,digest,title,sheet,id,afterSave=false}) {
         display(rows.find(m=>m.id===list.value));
       };
       display(selected);
-      body.append(h('a',{href:'api'+url+'/pdf#page='+sheet,target:'_blank',rel:'noopener',text:t('Переглянути креслення PDF','View drawing PDF')}),list,area,count,voice,save);
+      body.append(h('a',{href:drawingPreviewUrl(bookId,digest,sheet),target:'_blank',rel:'noopener',text:t('PDF із підписами та фото','PDF with captions and photos')}),list,area,count,voice,save);
       if(dictate) voice.click(); else area.focus();
     }catch(e){status.textContent=e.message;body.replaceChildren(button(t('Повторити','Retry'),()=>open(dictate)));}
   }

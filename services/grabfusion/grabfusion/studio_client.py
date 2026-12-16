@@ -70,7 +70,8 @@ class StudioClient:
 
     def drawing_pdf(self, path: str) -> bytes:
         """Return a bounded, server-validated drawing without forwarding Studio credentials."""
-        max_bytes = 20 * 1024 * 1024
+        # Source PDF plus bounded material storage and embedded Unicode font.
+        max_bytes = (48 if "?digest=" in path else 20) * 1024 * 1024
         with self._http.stream("GET", path) as resp:
             if resp.status_code >= 400:
                 resp.read()
@@ -80,7 +81,7 @@ class StudioClient:
             chunks = bytearray()
             for chunk in resp.iter_bytes(64 * 1024):
                 if len(chunks) + len(chunk) > max_bytes:
-                    raise StudioError("server_error", "PDF креслень перевищує 20 МіБ.", 502)
+                    raise StudioError("server_error", f"PDF креслень перевищує {max_bytes // 1048576} МіБ.", 502)
                 chunks.extend(chunk)
         if not chunks.startswith(b"%PDF-"):
             raise StudioError("server_error", "Studio не повернула PDF креслень.", 502)

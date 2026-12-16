@@ -198,8 +198,13 @@ def build_router(deps: Deps) -> APIRouter:
         return call(s, lambda c: c.raw("GET", drawing_book_path(book_id)))
 
     @router.get("/drawing-materials/books/{book_id}/pdf")
-    def drawing_pdf(book_id: str, s: Session = Depends(current)) -> Response:
-        pdf = call(s, lambda c: c.drawing_pdf(drawing_book_path(book_id) + "/pdf"))
+    def drawing_pdf(book_id: str, digest: str | None = None, s: Session = Depends(current)) -> Response:
+        path = drawing_book_path(book_id) + "/pdf"
+        if digest is not None:
+            if not re.fullmatch(r"[a-f0-9]{64}", digest):
+                raise StudioError("bad_input", "Перевірте версію креслення.")
+            path += "?digest=" + digest
+        pdf = call(s, lambda c: c.drawing_pdf(path))
         return Response(pdf, media_type="application/pdf", headers={
             "Content-Disposition": 'inline; filename="FusionLab-DSTU.pdf"',
             "Cache-Control": "private, no-store",

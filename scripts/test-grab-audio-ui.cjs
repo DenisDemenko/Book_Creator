@@ -166,5 +166,18 @@ getButton(fresh,'Записати голос').click();
 getButton(fresh,'Почати запис').click();await tick();
 draw(1000);assert.ok(heights.at(-1)>2);
 getButton(fresh,'Зупинити').click();assert.ok(closed && canvas.hidden && !draw);
+await tick();
+let updates=0;
+ctx.api=async(method,path,data)=>{
+ if(method==='GET')return {materials:[{id:'a',sheet:2,slot:1,text:'other'},{id:'b',sheet:1,slot:1,text:'Було'}]};
+ assert.equal(method,'PUT');assert.equal(path,'/drawing-materials/books/test/materials/b');
+ assert.equal(data.expectedText,'Було');assert.equal(data.text,'Було\n\nДалі');
+ assert.equal(data.slot,1);assert.equal(data.sheet,1);updates++;return {id:'b'};
+};
+await ctx.appendDrawingText('test','digest','1','1','Далі');
+await assert.rejects(ctx.appendDrawingText('test','digest','1','1','x'.repeat(260)),/260/);
+await assert.rejects(ctx.appendDrawingText('test','digest','1','2','Далі'),/Оновіть/);
+assert.equal(updates,1);
+assert.equal(ctx.drawingPreviewUrl('test','digest','1'),'api/drawing-materials/books/test/pdf?digest=digest#page=1');
 console.log('Simulated UI passed');
 })()

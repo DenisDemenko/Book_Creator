@@ -8,7 +8,7 @@ import {drawingMaterialRoot} from './drawingMaterialPath';
 import {decodeScanImage,requireExternalToken} from './external/externalApiRoutes';
 import {checkSlots,declaredDrawingSlots,type SheetSlots} from '../src/utils/drawingSlots';
 import {getAsset,listAssets,readAsset} from './media/mediaLibraryStore';
-import {inspectEngineeringAppendix} from '../src/utils/engineeringAppendices';
+import {drawingPreview,inspectEngineeringAppendix} from '../src/utils/engineeringAppendices';
 
 const REV=/^[a-f0-9]{64}$/;
 const ID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -203,12 +203,23 @@ export function registerDrawingMaterialPhoneRoutes(app:Express,now?:()=>Date){
   registerSheetRoutes(app,base,auth);
   app.get(base+'/:bookId/pdf',auth,wrap(async(req,res)=>{
     const drawing=await sheetSet(await getBook(String(req.params.bookId)),owner(req));
-    res.set({
+    const sendPdf=(bytes:Buffer)=>res.set({
       'Content-Type':'application/pdf',
       'Content-Disposition':'inline; filename="FusionLab-DSTU.pdf"',
       'X-Content-Type-Options':'nosniff',
       'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; object-src 'none'",
-    });
-    return res.send(drawing.bytes);
+    }).send(bytes);
+    if(req.query.digest!==undefined){
+      exactRevision(req.query.digest,drawing.digest);
+      const materials=await records(drawing.bookId,drawing.digest);
+      if(materials.length){
+        const photoSlots=await storedSlots(drawing.bookId,drawing.digest);
+        const font=await fs.readFile(process.env.DRAWING_PREVIEW_FONT||'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf');
+        const preview=await drawingPreview({name:'Drawing.pdf',bytes:drawing.bytes,materials,photoSlots},font)
+          .catch(()=>{throw new Rejected(422,'Не вдалося розмістити матеріали. Перевірте розміри блоків і довжину підписів.');});
+        return sendPdf(Buffer.from(preview));
+      }
+    }
+    return sendPdf(drawing.bytes);
   }));
 }
