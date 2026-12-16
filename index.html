@@ -14,9 +14,13 @@
       // щоб уникнути спалаху темної теми перед перемиканням на світлу.
       (function () {
         try {
+          var palette = localStorage.getItem('nova_day_palette');
+          document.documentElement.dataset.dayPalette =
+            ['studio','tech','paper','lavender','graphite'].includes(palette) ? palette : 'studio';
           var saved = localStorage.getItem('nova_theme');
           document.documentElement.setAttribute('data-theme', saved === 'light' ? 'light' : 'dark');
         } catch (e) {
+          document.documentElement.dataset.dayPalette = "studio";
           document.documentElement.setAttribute('data-theme', 'dark');
         }
       })();

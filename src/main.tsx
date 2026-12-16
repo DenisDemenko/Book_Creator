@@ -7,6 +7,7 @@ import {installApiBasePath} from './utils/basePath';
 import {installPrivacyGuard} from './utils/privateStore';
 import './index.css';
 import './styles/tokenModuleTheme.css';
+import './styles/dayControls.css';
 
 // До першого рендера: коли Nova роздається під префіксом (/studio на
 // домені маркетплейсу — Фаза G3), запити до /api мають нести цей префікс.

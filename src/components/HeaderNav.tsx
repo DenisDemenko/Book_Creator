@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { DayPalette } from './DayPalette';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { NavigationTab, Book, UserRole, CollaboratorPresence, RealtimeSyncStatus, AuthUser } from '../types';
 import { getRoleInfo } from '../utils/rbac';
@@ -271,6 +272,20 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
    * випадна панель «Ще» в `document.body`: шапка має прозорість
    * BlocksOpacityProvider, і панель усередині неї просвічувала б текст.
    */
+  const themeControls = onToggleTheme && (
+    <div className="fl-theme-controls">
+      <DayPalette uk={lang === 'uk'} light={isLightTheme} />
+      <button
+                id="theme-toggle-btn"
+                onClick={onToggleTheme}
+                className="flex items-center justify-center w-8 h-8 rounded-xl badge-glass hover:[border-color:var(--sun-acc-40)] [color:var(--sun-acc)] hover:[color:var(--sun-soft)] transition-all shrink-0"
+                title={theme === 'light' ? t('header.themeToDark') : t('header.themeToLight')}
+                aria-label={t('header.toggleTheme')}
+              >
+                {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+              </button>
+    </div>
+  );
   const controlsPanel = showControls ? (
         <div
           ref={mobileMoreRef}
@@ -462,18 +477,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
               <span>{lang === 'uk' ? 'EN' : 'UA'}</span>
             </button>
 
-            {/* Перемикач теми: темна / світла (Nova Glass) */}
-            {onToggleTheme && (
-              <button
-                id="theme-toggle-btn"
-                onClick={onToggleTheme}
-                className="flex items-center justify-center w-8 h-8 rounded-xl badge-glass hover:[border-color:var(--sun-acc-40)] [color:var(--sun-acc)] hover:[color:var(--sun-soft)] transition-all shrink-0"
-                title={theme === 'light' ? t('header.themeToDark') : t('header.themeToLight')}
-                aria-label={t('header.toggleTheme')}
-              >
-                {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-              </button>
-            )}
+            {!isMobile && themeControls}
 
             {/* Меню користувача */}
             <div className="relative" ref={userMenuRef}>
@@ -704,6 +708,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                   )}
                 </button>
               )}
+              {themeControls}
               <button
                 type="button"
                 id="header-mobile-more-btn"
