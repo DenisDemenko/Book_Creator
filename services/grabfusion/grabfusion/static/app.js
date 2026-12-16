@@ -432,11 +432,15 @@ function viewDrawingMaterial() {
   const note=h('textarea',{id:'drawing-note',maxlength:1200,rows:4,'aria-label':tr('Текст або підпис')});
   const submit=h('button',{type:'button',class:'primary',disabled:true,text:tr('Надіслати до аркуша')});
   let target=null,request=0;
+  const review=h('button',{type:'button',disabled:true,style:'margin:8px 0;width:100%',
+    text:grabLanguage==='en'?'Open saved sheet text':'Відкрити збережений текст аркуша',
+    onclick:()=>{if(target && sheet.value) drawingTextDialog({...target,sheet:sheet.value});}});
   void api('GET','/drawing-materials/books').then(r=>{
     for(const b of r.books||[])book.append(h('option',{value:b.id,text:b.title}));
     if(!(r.books||[]).length)err.textContent=tr('Збережіть у Студії книг книгу з імпортованим комплектом креслень.');
   }).catch(e=>{err.textContent=e.message;});
   function showSlots(){
+    review.disabled=!target||!sheet.value;
     slot.replaceChildren(h('option',{value:'',text:tr('Окрема сторінка після аркуша')}));
     const row=target?.sheets?.find(p=>String(p.number)===sheet.value);
     for(const b of row?.slots||[])slot.append(h('option',{value:b.number,disabled:(row.occupied||[]).includes(b.number),text:tr('Синій блок')+' '+b.number}));
@@ -465,16 +469,17 @@ function viewDrawingMaterial() {
     if(chosenSlot)form.set('slot',chosenSlot);
     const photo=selectedPhoto;
     let saved=false;
-    book.disabled=true;sheet.disabled=true;slot.disabled=true;submit.disabled=true;note.disabled=true;lockPhoto(true);err.textContent='';
+    review.disabled=true;book.disabled=true;sheet.disabled=true;slot.disabled=true;submit.disabled=true;note.disabled=true;lockPhoto(true);err.textContent='';
     try{
       if(photo){
         const resized=await downscale(photo,1600);
         form.set('file',resized,resized===photo?photo.name:'drawing-photo.jpg');
       }
-      await api('POST','/drawing-materials/books/'+encodeURIComponent(chosen.bookId)+'/materials',form,true);
+      const added=await api('POST','/drawing-materials/books/'+encodeURIComponent(chosen.bookId)+'/materials',form,true);
       saved=true;setPhoto(null);note.value='';
       if(chosenSlot){const page=target.sheets.find(p=>String(p.number)===number);if(page)page.occupied=[...(page.occupied||[]),Number(chosenSlot)];}
-      toast(tr('Матеріал додано до аркуша')+' '+number);
+      if(added?.id && note.isConnected) drawingTextDialog({...chosen,sheet:number,id:added.id,afterSave:true});
+      else toast(tr('Матеріал додано до аркуша')+' '+number);
     }catch(e){err.textContent=e.message;}
     finally{
       book.disabled=false;sheet.disabled=false;submit.disabled=false;note.disabled=false;lockPhoto(false);showSlots();
@@ -484,7 +489,7 @@ function viewDrawingMaterial() {
   return h('section',{class:'card'},
     h('h2',{text:tr('Фото й текст до аркуша креслення')}),
     h('label',{for:'drawing-book',text:tr('Книга креслень')}),book,
-    h('label',{for:'drawing-sheet',text:tr('Номер аркуша')}),sheet,
+    h('label',{for:'drawing-sheet',text:tr('Номер аркуша')}),sheet,review,
     h('label',{for:'drawing-slot',text:tr('Блок на аркуші')}),slot,
     h('div',{class:'shoot',role:'group','aria-label':tr('Фотографія')},cameraButton,galleryButton,camera,gallery),
     h('div',{class:'row'},photoName,clearPhoto),

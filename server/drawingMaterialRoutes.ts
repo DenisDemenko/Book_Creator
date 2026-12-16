@@ -102,7 +102,9 @@ function registerSheetRoutes(app:Express,base:string,auth:RequestHandler){
   app.get(base+'/:bookId/materials',auth,wrap(async(req,res)=>{
     const t=await sheetSet(await getBook(String(req.params.bookId)),owner(req));
     exactRevision(req.query.digest,t.digest);
-    return res.json({materials:await records(t.bookId,t.digest)});
+    const materials=await records(t.bookId,t.digest);
+    if(req.query.textOnly==='1') return res.json({materials:materials.map(({id,sheet,slot,text})=>({id,sheet,slot,text}))});
+    return res.json({materials});
   }));
   const writeMaterial=wrap(async(req,res)=>{
     const result=await withBookSnapshot(String(req.params.bookId),async(book)=>{
@@ -117,6 +119,9 @@ function registerSheetRoutes(app:Express,base:string,auth:RequestHandler){
       const editId=req.params.id;
       const previous=editId?existing.find(m=>m.id===editId):undefined;
       if(editId&&!previous)throw new Rejected(404,'Матеріал не знайдено.');
+      if(req.body?.expectedText!==undefined && (!previous || previous.text!==req.body.expectedText ||
+          previous.sheet!==sheet || previous.slot!==req.body.slot))
+        throw new Rejected(409,'Матеріал змінився. Скопіюйте правки й відкрийте аркуш повторно.');
       const assetId=req.body?.assetId;
       if(assetId!==undefined&&req.body?.image)throw new Rejected(400,'Виберіть одне джерело фото.');
       const image=assetId!==undefined?await fromMedia(assetId,owner(req)):req.body?.image?parsePhoto(req.body.image):req.body?.clearImage===true?undefined:previous?.image;

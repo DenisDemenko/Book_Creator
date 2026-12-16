@@ -44,3 +44,31 @@ def test_voice_assets_update_together(tmp_path):
             script = c.get(f"/static/app.js?v={version}").text
             assert "Голосовий опис" in script
             assert "Надиктувати власний опис" in script and "Доповнити опис ШІ" in script
+
+
+def test_drawing_text_roundtrip(tmp_path):
+    import json
+    digest = "a" * 64
+    key = "12345678-1111-2222-3333-123456789abc"
+    calls = []
+
+    def studio(req):
+        calls.append(req.method)
+        assert req.headers["authorization"] == "Bearer test-secret"
+        if req.method == "GET":
+            assert req.url.params["digest"] == digest and req.url.params["textOnly"] == "1"
+            return httpx.Response(200, json={"materials": [{"id": key, "sheet": 1, "text": "A", "image": "skip"}]})
+        assert req.method == "PUT" and req.url.path.endswith("/materials/" + key)
+        assert json.loads(req.content) == {"sheet": 1, "text": "A B", "expectedText": "A", "digest": digest}
+        return httpx.Response(200, json={"id": key, "sheet": 1})
+
+    app = create_app(Settings(session_db=str(tmp_path / "sessions.db")), studio_transport=httpx.MockTransport(studio))
+    with TestClient(app) as c:
+        url = "/api/drawing-materials/books/book1/materials"
+        assert c.get(url, params={"digest": digest}).status_code == 401
+        c.cookies.set(COOKIE, app.state.deps.store.create("test-secret", "Test").sid)
+        assert c.get(url, params={"digest": digest}).json()["materials"] == [{"id": key, "sheet": 1, "text": "A"}]
+        data = {"sheet": 1, "text": "A B", "expectedText": "A", "digest": digest, "clearImage": True}
+        assert c.put(url + "/" + key, json=data).status_code == 200
+        assert c.put(url + "/" + key, json={**data, "slot": 1, "text": "a" * 261}).status_code == 400
+        assert calls == ["GET", "PUT"]

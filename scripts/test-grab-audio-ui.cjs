@@ -62,6 +62,7 @@ lang.value='uk-UA';lang.onchange();assert.equal(engine.children[1].disabled,fals
 engine.value='deepseek';engine.onchange();button('Русский').click();assert.equal(engine.value,'deepseek');
 const btn=find('textContent','Транскрибувати');assert.equal(btn.disabled,false);
 await btn.onclick();assert.deepEqual(calls,[[0,2880000],[1440000,64000]]);
+assert.equal(find('tag','progress').value,92*16000);
 assert.equal(find('tag','textarea').value,'Тест\n\nТест');
 flat(screen).filter(e=>e.textContent==='слово').at(-1).onclick();
 assert.equal(find('tag','audio').currentTime,90.5);
@@ -116,5 +117,54 @@ for(const [label,action] of [['Доповнити опис ШІ','Доповни
 assert.equal(placed.length,2);
 assert.equal(placed[1].field,'extra:p');
 assert.equal(flat(box).find(e=>e.tag==='textarea').value,'Авторголос');
+const tick=()=>new Promise(r=>setTimeout(r,10));
+let write;
+ctx.api=async(method,path,data)=>{
+ if(path==='/audio')return originalApi(method,path,data);
+ if(method==='GET')return {materials:[{id:'saved',sheet:1,text:'Початок'},{id:'another',sheet:1,text:'Не це'}]};
+ assert.equal(method,'PUT');assert.equal(path,'/drawing-materials/books/b/materials/saved');
+ write={...data};return {id:'saved'};
+};
+const savedMeta={title:'Креслення',bookId:'b',sheet:1,digest:'d',id:'saved',afterSave:true};
+const getButton=(box,label)=>flat(box).find(e=>e.textContent===label);
+ctx.drawingTextDialog(savedMeta);
+const editor=document.body.children.at(-1);
+getButton(editor,'Відкрити доданий текст у GrabFusion').click();await tick();
+const savedText=flat(editor).find(e=>e.tag==='textarea');
+assert.equal(savedText.value,'Початок');
+savedText.value+=' запису';savedText.oninput();
+await getButton(editor,'Зберегти зміни').onclick();
+assert.equal(write.expectedText,'Початок');assert.equal(write.text,'Початок запису');
+getButton(editor,'Закрити').click();
+ctx.drawingTextDialog(savedMeta);
+const more=document.body.children.at(-1);
+getButton(more,'Продовжити транскрибацію').click();await tick();
+const voice=document.body.children.at(-1);
+assert.notEqual(voice,more);
+flat(voice).find(e=>e.tag==='textarea').value='Далі';
+getButton(voice,'Вставити в місці курсора').click();
+assert.equal(flat(more).find(e=>e.tag==='textarea').value,'Початок\n\nДалі');
+let draw,closed=false,heights=[];
+ctx.performance=performance;
+ctx.requestAnimationFrame=fn=>{draw=fn;return 1};
+ctx.cancelAnimationFrame=()=>{draw=null};
+ctx.window={AudioContext:class{
+ resume(){return Promise.resolve()}
+ close(){closed=true;return Promise.resolve()}
+ createMediaStreamSource(){return {connect(){}}}
+ createAnalyser(){return {getByteTimeDomainData(a){a.fill(160)}}}
+}};
+ctx.MediaRecorder=class{
+ constructor(stream){this.stream=stream}
+ start(){this.state='recording'}
+ stop(){this.state='inactive';this.onstop()}
+};
+ctx.navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}]});
+const fresh=ctx.viewAudio(),canvas=flat(fresh).find(e=>e.tag==='canvas');
+canvas.getContext=()=>({clearRect(){},fillRect(x,y,w,h){heights.push(h)}});
+getButton(fresh,'Записати голос').click();
+getButton(fresh,'Почати запис').click();await tick();
+draw(1000);assert.ok(heights.at(-1)>2);
+getButton(fresh,'Зупинити').click();assert.ok(closed && canvas.hidden && !draw);
 console.log('Simulated UI passed');
 })()

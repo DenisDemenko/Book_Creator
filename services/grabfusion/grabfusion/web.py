@@ -207,6 +207,32 @@ def build_router(deps: Deps) -> APIRouter:
             "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; object-src 'none'",
         })
 
+    @router.get("/drawing-materials/books/{book_id}/materials")
+    def drawing_texts(book_id: str, digest: str, response: Response, s: Session = Depends(current)) -> Any:
+        if not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise StudioError("bad_input", "Перевірте версію креслення.")
+        response.headers["Cache-Control"] = "private, no-store"
+        path = drawing_book_path(book_id) + "/materials"
+        data = call(s, lambda c: c.raw("GET", path, params={"digest": digest, "textOnly": "1"}))
+        return {"materials": [{k: m[k] for k in ("id", "sheet", "slot", "text") if k in m}
+                              for m in data["materials"]]}
+
+    @router.put("/drawing-materials/books/{book_id}/materials/{material_id}")
+    def edit_drawing_text(book_id: str, material_id: str, data: dict[str, Any], s: Session = Depends(current)) -> Any:
+        slot, sheet = data.get("slot"), data.get("sheet")
+        if (not re.fullmatch(r"[a-f0-9-]{36}", material_id)
+                or not re.fullmatch(r"[a-f0-9]{64}", str(data.get("digest")))
+                or type(sheet) is not int or not 1 <= sheet <= 30
+                or (slot is not None and (type(slot) is not int or slot not in (1, 2)))
+                or not isinstance(data.get("expectedText"), str) or not isinstance(data.get("text"), str)
+                or not data["text"].strip() or len(data["text"]) > (260 if slot else 1200)):
+            raise StudioError("bad_input", "Перевірте аркуш і довжину тексту.")
+        path = drawing_book_path(book_id) + "/materials/" + material_id
+        payload = {k: data[k] for k in ("digest", "sheet", "text", "expectedText")}
+        if slot is not None:
+            payload["slot"] = slot
+        return call(s, lambda c: c.raw("PUT", path, json=payload))
+
     @router.post("/drawing-materials/books/{book_id}/materials", status_code=201)
     async def drawing_material(book_id: str, digest: str = Form(...), sheet: int = Form(...),
                                text: str = Form(""), slot: int | None = Form(None), file: UploadFile | None = File(None),

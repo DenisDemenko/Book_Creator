@@ -6,7 +6,8 @@ function dictationButton(field,limit=0,options={}) {
     onmousedown:e=>e.preventDefault(),onclick:()=>openDictation(field,limit,options)});
 }
 function openDictation(field,limit,options={}) {
-  if (activeDictation || field.disabled || field.readOnly) return;
+  const parent=activeDictation;
+  if ((parent && !options.nestedEditor) || field.disabled || field.readOnly) return;
   const t=(uk,en)=>grabLanguage==='en'?en:uk;
   const original=field.value;
   const at=field.selectionStart ?? original.length;
@@ -17,7 +18,7 @@ function openDictation(field,limit,options={}) {
   const session={...options};
   const finish=()=>{
     session.cleanup();
-    modal.close();modal.remove();activeDictation=null;
+    modal.close();modal.remove();activeDictation=parent;
     if (field.isConnected) field.focus();
     options.refresh?.();
   };
@@ -34,6 +35,7 @@ function openDictation(field,limit,options={}) {
     if (!field.isConnected || field.value!==original) {
       warning.textContent=t('Початкове поле змінилося. Збережіть результат у TXT.','Source changed. Save this transcript as TXT.');return;
     }
+    if(options.separator && at && !/\s$/.test(original.slice(0,at))) text='\n\n'+text;
     const result=original.slice(0,at)+text+original.slice(at);
     if ((limit && [...result].length>limit) || (field.maxLength>=0 && result.length>field.maxLength)) {
       warning.textContent=t('Текст завеликий. Скоротіть його або збережіть TXT.','Shorten the transcript or save it as TXT.');return;
@@ -64,6 +66,60 @@ function viewAudio(session=null) {
   let pcm, quota, url, recorder, busy=false, gone=false, offset=0, recording, end=0, timer;
   const call = body => api('POST','/audio',body);
   const message = h('p',{role:'status','aria-live':'polite'});
+  const wave=h('canvas',{width:640,height:96,hidden:true,'aria-label':t('Сигнал мікрофона','Microphone signal'),
+    style:'width:100%;height:64px;border-radius:12px;background:#f7eee2'});
+  const signal=h('p',{class:'muted',hidden:true});
+  let context,frame,elapsed;
+  function stopMeter(){
+    if(frame) cancelAnimationFrame(frame);
+    frame=null;wave.hidden=signal.hidden=true;
+    if(context) context.close().catch(()=>{});
+    context=null;
+  }
+  function meter(stream){
+    try {
+      const pen=wave.getContext('2d'),source=context.createMediaStreamSource(stream),analyser=context.createAnalyser();
+      analyser.fftSize=1024;source.connect(analyser);
+      const samples=new Uint8Array(analyser.fftSize),bars=new Float32Array(80);
+      let last=0,loud=performance.now();
+      wave.hidden=signal.hidden=false;
+      function draw(now){
+        frame=requestAnimationFrame(draw);
+        if(now-last<45)return;
+        last=now;analyser.getByteTimeDomainData(samples);
+        let sum=0;
+        for(const v of samples)sum+=((v-128)/128)**2;
+        const rms=Math.sqrt(sum/samples.length);
+        if(rms>0.008)loud=now;
+        const label=context.state==='suspended'?t('Візуалізацію призупинено','Meter paused'):
+          now-loud>2400?t('Дуже тихо. Перевірте мікрофон.','Very quiet. Check your microphone.'):
+          t('Рівень сигналу','Input level');
+        if(signal.textContent!==label)signal.textContent=label;
+        bars.copyWithin(0,1);bars[79]=Math.min(44,rms*240);
+        pen.clearRect(0,0,640,96);pen.fillStyle='#994d25';
+        bars.forEach((v,i)=>pen.fillRect(i*8,47-v,5,2+2*v));
+      }
+      frame=requestAnimationFrame(draw);
+    } catch {stopMeter();signal.hidden=false;signal.textContent=t('Індикатор звуку недоступний','Sound meter unavailable');}
+  }
+  const bar=h('progress',{style:'width:100%;height:16px;accent-color:#92491f','aria-label':t('Обробка аудіо','Audio processing')});
+  const detail=h('div',{class:'muted'});
+  const pending=h('progress',{'aria-label':t('Очікування відповіді','Waiting for response'),style:'width:100%;height:7px'});
+  const progress=h('div',{hidden:true},bar,pending,detail);
+  function processing(){
+    const started=Date.now();
+    progress.hidden=false;
+    bar.max=Math.max(1,end);bar.value=offset;pending.hidden=false;
+    function tick(){
+      detail.textContent=t('Фрагмент ','Segment ')+(Math.floor(offset/chunk)+1)+' / '+Math.ceil(end/chunk)+
+        t(' · оброблено ',' · processed ')+clock(offset)+' / '+clock(end)+t(' · очікування ',' · waiting ')+clock((Date.now()-started)*16);
+    }
+    tick();elapsed=setInterval(tick,1000);
+  }
+  function settle(){
+    clearInterval(elapsed);pending.hidden=true;bar.max=Math.max(1,end);bar.value=offset;
+    detail.textContent=t('Оброблено ','Processed ')+clock(offset)+' / '+clock(end);
+  }
   const info = h('p',{class:'muted'});
   const file = h('input',{type:'file',accept:'audio/*,video/*,.m4a',style:'max-width:100%'});
   const player = h('audio',{controls:true,style:'width:100%;margin:12px 0'});
@@ -168,7 +224,7 @@ function viewAudio(session=null) {
     if (cost>quota.balance) run.textContent=t('Недостатньо балів','Insufficient credits');
   }
   function cleanup() {
-    gone=true; if(dialog.open) dialog.close(); clearInterval(timer);
+    gone=true; stopMeter();clearInterval(elapsed); if(dialog.open) dialog.close(); clearInterval(timer);
     if (recorder?.state==='recording') recorder.stop();
     recorder?.stream.getTracks().forEach(track=>track.stop());
     player.pause(); if(url) URL.revokeObjectURL(url);
@@ -178,6 +234,7 @@ function viewAudio(session=null) {
   else {leaveAudio=cleanup;document.getElementById('btn-language').disabled=true;}
   async function load(blob) {
     busy=true; update();
+    progress.hidden=true;
     message.textContent=t('Читаю аудіо…','Reading audio…');
     try {
       if (blob.size>150*1024*1024) throw Error();
@@ -235,6 +292,10 @@ function viewAudio(session=null) {
     try {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder==='undefined')
         throw new DOMException('Recording unavailable','NotSupportedError');
+      try {
+        context=new (window.AudioContext||window.webkitAudioContext)();
+        context.resume().catch(()=>{});
+      } catch {context=null;}
       stream=await navigator.mediaDevices.getUserMedia({audio:true});
       if (gone) {stream.getTracks().forEach(track=>track.stop());return;}
       const chunks=[];
@@ -244,23 +305,23 @@ function viewAudio(session=null) {
       current.ondataavailable=e=>{if(e.data.size) chunks.push(e.data);};
       current.onerror=e=>{
         failed=true;
-        clearInterval(timer);stream.getTracks().forEach(track=>track.stop());
+        stopMeter();clearInterval(timer);stream.getTracks().forEach(track=>track.stop());
         mic.textContent=t('Записати голос','Record voice');
         if (!gone) {busy=false;update();micProblem(e.error);}
       };
       current.onstop=()=>{
         if (failed) return;
-        clearInterval(timer);stream.getTracks().forEach(track=>track.stop());
+        stopMeter();clearInterval(timer);stream.getTracks().forEach(track=>track.stop());
         mic.textContent=t('Записати голос','Record voice');
         if (!gone) load(new Blob(chunks,{type:current.mimeType}));
       };
-      current.start(1000);
+      current.start(1000);meter(stream);
       const start=Date.now();
       mic.textContent=t('Зупинити','Stop');
       message.textContent='● 0:00';
       timer=setInterval(()=>{ message.textContent='● '+clock((Date.now()-start)*16); },500);
     } catch(error) {
-      stream?.getTracks().forEach(track=>track.stop());
+      stopMeter();stream?.getTracks().forEach(track=>track.stop());
       if (!gone) micProblem(error);
     } finally {busy=false; update();}
   }
@@ -277,6 +338,7 @@ function viewAudio(session=null) {
         const bytes=new Uint8Array(pcm.buffer,offset*2,count*2);
         let str='';
         for(let i=0;i<bytes.length;i+=16384) str+=String.fromCharCode(...bytes.subarray(i,i+16384));
+        processing();
         const result=await call({pcm:btoa(str),offset,recording,paid:quota.paid,micro:quota.micro,
           engine:engine.value,hourly:quota.rates[engine.value],mode:engine.value==='deepseek'?'verbatim':mode.value,language:language.value});
         if (gone) return;
@@ -291,13 +353,13 @@ function viewAudio(session=null) {
         }
         transcript.value+=(transcript.value?'\n\n':'')+result.text;
         transcript.setSelectionRange(transcript.value.length,transcript.value.length);
-        offset+=count;
+        offset+=count;settle();
         if (quota.paid) quota.balance-=result.cost; else quota.remaining-=count;
         update();
       }
       message.textContent=t('Готово · ','Done · ')+clock(offset);
     } catch(e) {
-      message.textContent=e.message;
+      settle();message.textContent=e.message;
       if(!offset && engine.value==='deepseek' && quota.enabled.gemini && e.status===422) {
         message.append(h('button',{type:'button',text:t('Вибрати Gemini для цього запису','Select Gemini for this recording'),
           onclick:()=>{engine.value='gemini';selected=true;message.textContent=t('Перевірте вартість і натисніть «Транскрибувати».','Review cost and press Transcribe.');update();}}));
@@ -321,7 +383,7 @@ function viewAudio(session=null) {
   call({action:'status'}).then(q=>{quota=q;language.onchange();}).catch(e=>{info.textContent=e.message;});
   update();
   return h('div',{},h('section',{class:'card'},h('h2',{text:t('Аудіо → Текст','Audio → Text')}),info,
-    file,dialog,h('div',{class:'row',style:'flex-wrap:wrap'},mic,chooseFile),message,player,h('div',{class:'row',style:'flex-wrap:wrap'},h('label',{},t('Мова ','Language '),language),
+    file,dialog,h('div',{class:'row',style:'flex-wrap:wrap'},mic,chooseFile),wave,signal,message,progress,player,h('div',{class:'row',style:'flex-wrap:wrap'},h('label',{},t('Мова ','Language '),language),
       h('label',{},t('Рушій ','Engine '),engine),mode),note,
     h('p',{class:'muted',text:t('Після підтвердження звук надсилається в обраний сервіс. Оплата за успішні фрагменти до 90 с. Нумерація спікерів у кожному окрема. Збережіть текст до виходу.',
       'Audio goes to the selected provider on confirmation. Only successful segments up to 90s count. Speaker labels restart per segment. Save before leaving.')}),
@@ -403,20 +465,97 @@ function destinationPicker(t,transcript,session,locked,setBusy) {
     kind.disabled=work.disabled=field.disabled=refresh.disabled=add.disabled=true;
     setBusy(true);
     try {
+      let savedDrawing;
       if(kind.value==='drawing') {
         const [sheet,slot]=field.value.split(':'),form=new FormData();
         const max=slot?260:1200;
         if([...text].length>max) throw new Error(t('Ліміт символів — ','Character limit — ')+max);
         form.set('sheet',sheet);form.set('digest',revision);form.set('text',text);
         if(slot) form.set('slot',slot);
-        await api('POST',path(id)+'/materials',form,true);
+        const saved=await api('POST',path(id)+'/materials',form,true);
+        savedDrawing={bookId:id,digest:revision,title,sheet,id:saved.id,afterSave:true};
       } else await api('POST','/audio',{action:'place',kind:kind.value,id,revision,field:field.value,text});
       reset();items=[];work.hidden=true;kind.value='';refresh.hidden=true;
       hint.textContent=t('Додано до ','Added to ')+title+' · '+destination.title;
+      if(savedDrawing) drawingTextDialog(savedDrawing);
     } catch(e) {hint.textContent=e.message;add.disabled=false;}
     finally {kind.disabled=work.disabled=field.disabled=refresh.disabled=false;setBusy(false);}
   };
   const picker=h('div',{style:'margin:16px 0'},h('strong',{text:heading}),kind,work,field,h('div',{class:'row'},add,refresh),hint);
   picker.resetSelection=()=>{kind.value='';kind.onchange();};
   return picker;
+}
+
+// The editor reloads the stored material, including for a previous visit to this sheet.
+function drawingTextDialog({bookId,digest,title,sheet,id,afterSave=false}) {
+  const t=(uk,en)=>grabLanguage==='en'?en:uk;
+  const url='/drawing-materials/books/'+encodeURIComponent(bookId);
+  const heading=title+' · '+t('Аркуш ','Sheet ')+sheet;
+  const box=h('dialog',{class:'book-idea-dialog','aria-label':heading,
+    style:'border:0;border-radius:18px;padding:18px;width:560px;max-width:95vw;max-height:90dvh;overflow:auto;box-sizing:border-box'});
+  const body=h('div'),status=h('p',{role:'status'});
+  let dirty=false,saving=false;
+  function close(){
+    if(saving || (dirty && !confirm(t('Закрити без збереження правок?','Discard unsaved edits?'))))return;
+    box.close();box.remove();
+  }
+  const button=(text,onclick)=>h('button',{type:'button',text,onclick,style:'margin:4px 0;width:100%'});
+  const finish=button(t('Закрити','Close'),close);
+  box.oncancel=e=>{e.preventDefault();close();};
+  box.append(h('h3',{text:heading}),body,status,finish);
+  document.body.append(box);box.showModal();
+  async function open(dictate=false) {
+    body.replaceChildren();status.textContent=t('Завантаження…','Loading…');
+    try {
+      const result=await api('GET',url+'/materials?digest='+encodeURIComponent(digest));
+      if(!box.open)return;
+      const rows=result.materials.filter(m=>m.sheet===Number(sheet));
+      const selected=id?rows.find(m=>m.id===id):rows.at(-1);
+      if(!selected) throw Error(t('На аркуші немає доступного матеріалу.','No saved material on this sheet.'));
+      status.textContent='';
+      const list=h('select',{'aria-label':t('Матеріал аркуша','Sheet material'),style:'width:100%'});
+      for(const [index,m] of rows.entries()) list.append(h('option',{value:m.id,text:(m.slot?t('Блок ','Block ')+m.slot:t('Сторінка після аркуша','Page after sheet'))+' · '+(index+1)+' · '+m.text.slice(0,36)}));
+      const area=h('textarea',{rows:8,style:'width:100%;box-sizing:border-box','aria-label':t('Збережений текст','Saved text')});
+      const count=h('p',{class:'muted'});
+      let current;
+      const voice=button(t('Додиктувати','Dictate more'),()=>{
+        area.setSelectionRange(area.value.length,area.value.length);
+        openDictation(area,area.maxLength,{nestedEditor:true,separator:true,label:t('Додиктувати','Dictate more')});
+      });
+      const save=button(t('Зберегти зміни','Save changes'),async()=>{
+        if(saving||!dirty)return;
+        const text=area.value.trim();
+        if(!text || [...text].length>area.maxLength){status.textContent=t('Перевірте довжину тексту.','Check text length.');return;}
+        saving=list.disabled=voice.disabled=save.disabled=area.readOnly=true;
+        try{
+          await api('PUT',url+'/materials/'+encodeURIComponent(current.id),{digest,sheet:current.sheet,slot:current.slot,expectedText:current.text,text});
+          current.text=text;area.value=text;
+          const opt=Array.from(list.children).find(o=>o.value===current.id);
+          if(opt)opt.textContent=opt.textContent.split(' · ').slice(0,2).join(' · ')+' · '+text.slice(0,36);
+          update();status.textContent=t('Зміни збережено','Changes saved');
+        }catch(e){status.textContent=e.message;}
+        finally{saving=list.disabled=voice.disabled=area.readOnly=false;save.disabled=!dirty;}
+      });
+      save.className='primary';
+      function update(){
+        dirty=area.value!==current.text;save.disabled=!dirty;status.textContent='';
+        count.textContent=[...area.value].length+' / '+area.maxLength;
+      }
+      function display(m){
+        current=m;list.value=m.id;area.maxLength=m.slot?260:1200;area.value=m.text;update();
+      }
+      area.oninput=update;
+      list.onchange=()=>{
+        if(dirty && !confirm(t('Перейти без збереження правок?','Discard unsaved edits?'))){list.value=current.id;return;}
+        display(rows.find(m=>m.id===list.value));
+      };
+      display(selected);
+      body.append(h('a',{href:'api'+url+'/pdf#page='+sheet,target:'_blank',rel:'noopener',text:t('Переглянути креслення PDF','View drawing PDF')}),list,area,count,voice,save);
+      if(dictate) voice.click(); else area.focus();
+    }catch(e){status.textContent=e.message;body.replaceChildren(button(t('Повторити','Retry'),()=>open(dictate)));}
+  }
+  if(afterSave) body.append(h('p',{text:t('Текст додано. Що далі?','Text saved. What next?')}),
+    button(t('Продовжити транскрибацію','Continue transcription'),()=>open(true)),
+    button(t('Відкрити доданий текст у GrabFusion','Open saved text in GrabFusion'),()=>open()));
+  else open();
 }
