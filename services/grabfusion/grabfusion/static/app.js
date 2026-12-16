@@ -784,7 +784,9 @@ function noteBox(initial, onSave, id, photo) {
     },
     afterSave:()=>{render(true);toast(en?'Added to the description':'Додано до опису');}
   });
-  return h('div',null,ta,cnt,h('div',{class:'row'},own,addition));
+  return h('div',null,ta,cnt,
+    h('div',{style:'display:grid;gap:8px;margin:8px 0;min-width:0'},
+      h('strong',{text:en?'🎙 Voice description':'🎙 Голосовий опис'}),own,addition));
 }
 
 function saveNote(photoId, text) { return serial(async () => {
@@ -1953,7 +1955,7 @@ function viewOffline() {
 /* ---------- PWA: service worker, встановлення, повернення в застосунок ---------- */
 if ('serviceWorker' in navigator) {
   // SW працює лише в безпечному контексті (https або localhost); без нього сторінка просто не офлайн.
-  navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
+  navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).catch(() => {});
 }
 let installPrompt = null;
 const installBtn = document.getElementById('btn-install');

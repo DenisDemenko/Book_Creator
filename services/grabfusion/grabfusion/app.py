@@ -104,10 +104,16 @@ def create_app(settings: Settings | None = None, *, store: SessionStore | None =
 
     base_href = (cfg.base_path or "") + "/"
     version = static_version()
+    # A previous service worker may still serve unversioned scripts cache-first.
+    # Keep the document and the offline cache on the same asset URLs.
+    assets = {path: f"{path}?v={version}" for path in SHELL_PATHS if path.endswith((".js", ".css"))}
+    shell = [assets.get(path, path) for path in SHELL_PATHS]
 
     @app.get("/")
     def index() -> Response:
         html = (STATIC_DIR / "index.html").read_text(encoding="utf-8").replace("__BASE_HREF__", base_href)
+        for path, url in assets.items():
+            html = html.replace(f'"{path}"', f'"{url}"')
         return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
     @app.get("/manifest.webmanifest")
@@ -118,7 +124,7 @@ def create_app(settings: Settings | None = None, *, store: SessionStore | None =
     @app.get("/sw.js")
     def service_worker() -> Response:
         js = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
-        js = js.replace("__VERSION__", version).replace("__SHELL__", json.dumps(SHELL_PATHS))
+        js = js.replace("__VERSION__", version).replace("__SHELL__", json.dumps(shell))
         return Response(js, media_type="text/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
