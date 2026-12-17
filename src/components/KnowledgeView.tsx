@@ -1,3 +1,4 @@
+import { AtlasArchiveFile, atlasMemberName } from './AtlasArchiveFile';
 import { YoutubeTranscriptImport } from './YoutubeTranscriptImport';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -506,7 +507,7 @@ export const KnowledgeView: React.FC<KnowledgeViewProps> = ({
             <>
               <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
                 <h3 className="text-sm font-bold text-slate-100">{selectedFile.fileName}</h3>
-                {selectedQuoteText && (
+                {selectedQuoteText && !atlasMemberName(selectedFile) && (
                   <button
                     onClick={openQuoteModal}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition-colors"
@@ -527,7 +528,7 @@ export const KnowledgeView: React.FC<KnowledgeViewProps> = ({
                     <span>{isAnalyzing ? t('knowledgeView.analyzingBtn') : t('knowledgeView.analyzeBtn')}</span>
                   </button>
                 )}
-                {selectedFile.contentText && (
+                {selectedFile.contentText && !atlasMemberName(selectedFile) && (
                   <>
                     <button
                       onClick={openSaveModal}
@@ -546,7 +547,9 @@ export const KnowledgeView: React.FC<KnowledgeViewProps> = ({
                   </>
                 )}
               </div>
-              {selectedFile.contentText ? (
+              {atlasMemberName(selectedFile) ? (
+                <AtlasArchiveFile file={selectedFile} en={lang === 'en'} preview />
+              ) : selectedFile.contentText ? (
                 <div
                   ref={previewRef}
                   onMouseUp={handlePreviewMouseUp}
@@ -559,7 +562,7 @@ export const KnowledgeView: React.FC<KnowledgeViewProps> = ({
               ) : (
                 <div className="text-sm text-slate-500">{t('knowledgeView.emptyContent')}</div>
               )}
-              {selectedFile.contentText && (
+              {selectedFile.contentText && !atlasMemberName(selectedFile) && (
                 <p className="text-[10px] text-slate-600 mt-3 pt-3 border-t border-slate-800">{t('knowledgeView.selectHint')}</p>
               )}
             </>

@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
+import { AtlasArchiveFile, atlasMemberName } from './AtlasArchiveFile';
+import type { Book } from '../types';
 import { MapPin, ArrowRight, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { LOCATION_FIELDS, SETTING_FIELDS, WORLD_FIELDS, type WorldBase } from '../../shared/storyWorld';
 import { indexAtlas, searchAtlas, type AtlasBook, type AtlasScene } from '../utils/bookAtlas';
 
 type Props = {
-  book: AtlasBook;
+  book: AtlasBook & Pick<Book, 'knowledgeFiles'>;
   en: boolean;
   current?: string;
   onOpen: (chapter: string, section: string) => void;
@@ -33,11 +35,12 @@ export function BookAtlas({book, en, current, onOpen}: Props) {
   const index = useMemo(() => indexAtlas(book),
     [book.storyWorld, book.storyLocations, book.chapters, book.accessRestricted]);
   const {world, links} = index;
+  const files = book.accessRestricted ? [] : book.knowledgeFiles?.filter(atlasMemberName) ?? [];
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'places' | 'scenes' | 'world'>(index.places.length ? 'places' : index.scenes.length ? 'scenes' : 'world');
   const [page, setPage] = useState(0);
   const {places, scenes} = useMemo(() => searchAtlas(index, query), [index, query]);
-  if (!world && !index.places.length && !index.scenes.length) return (
+  if (!files.length && !world && !index.places.length && !index.scenes.length) return (
     <p className="glass-panel rounded-2xl p-4 text-sm leading-relaxed">
       {book.accessRestricted ? t('У доступних сценах ще немає обстановки.', 'No settings in available scenes.')
         : t('Додайте світ, локацію або обстановку у вкладці «Персонажі і сцена». Картки цієї книги з’являться тут.', 'Add a world, location or setting in Characters and scene to see it here.')}
@@ -68,6 +71,13 @@ export function BookAtlas({book, en, current, onOpen}: Props) {
       <h3 className="text-lg font-bold leading-snug">{world?.name || t('Атлас книги','Book atlas')}</h3>
       <p className="mt-1 text-sm">{t('Локації','Locations')} · {index.places.length}　{t('Сцени з обстановкою','Scene settings')} · {index.scenes.length}</p>
     </header>
+    {!!files.length && <details className="glass-panel rounded-xl px-3">
+      <summary className="cursor-pointer py-3 text-sm font-semibold">
+        {t('Файли архіву','Archive files')} · {files.length}
+      </summary>
+      <p className="text-sm">{t('Копії з Бази знань на дату експорту. Поточні зміни відображаються в картках.', 'Knowledge base snapshots from the export date. Cards show current changes.')}</p>
+      {files.map(file => <AtlasArchiveFile key={file.id} file={file} en={en} />)}
+    </details>}
     <div className="flex flex-wrap gap-1">
       {(['places','scenes','world'] as const).map((key,i) => (key !== 'world' || world) &&
         <button key={key} type="button" aria-pressed={mode===key}
