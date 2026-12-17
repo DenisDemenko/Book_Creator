@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Book } from '../src/types.ts';
+import { matchingScenes, sceneChoices } from '../src/utils/sceneChoices.ts';
 import { appendSceneTexts, readSceneTextFile, readSceneTexts, setSceneText } from '../src/utils/sceneImport.ts';
 
 const target = {
@@ -67,3 +68,26 @@ assert.equal(one.scene?.summary, excerpt);
 assert.throws(() => setSceneText(target, 'c0', 'other', excerpt));
 assert.equal(JSON.stringify(target), original);
 console.log('Scene import passed');
+
+// Selection is independent of whether a scene has a summary or a unique title.
+const chapters = [
+  { id: 'intro', title: 'Intro', sections: [{ id: 'empty' }, { id: 'first', title: 'Початок', scene: { title: '' } }] },
+  { id: 'main', title: 'Main', sections: Array.from({ length: 1324 }, (_, i) => ({
+    id: 's' + (i + 2), title: 'Part', scene: { title: i === 659 ? '0661 · Сонце' : 'Місяць', summary: '' },
+  })) },
+] as unknown as Book['chapters'];
+const choices = sceneChoices(chapters);
+assert.equal(choices.length, 1325);
+assert.equal(choices[0].title, 'Початок');
+assert.equal(matchingScenes(choices, 'МІСЯЦЬ').length, 1323);
+for (const query of ['661', '0661', '№661', '#0661', '  сОнЦе ', '661 сонце']) {
+  assert.deepEqual(matchingScenes(choices, query)[0], {
+    number: 661, chapterId: 'main', sectionId: 's661', title: '0661 · Сонце',
+  });
+}
+assert.equal(matchingScenes(choices, '1325')[0].sectionId, 's1325');
+assert.equal(matchingScenes(choices, '   '), choices);
+assert.deepEqual(matchingScenes(choices, 'відсутня'), []);
+assert.deepEqual(sceneChoices([]), []);
+assert.deepEqual(matchingScenes([], '1'), []);
+console.log('Scene selection passed');
