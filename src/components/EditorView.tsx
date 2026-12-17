@@ -192,6 +192,7 @@ import { BookSearchModal } from './BookSearchModal';
 import { InsertImageModal } from './InsertImageModal';
 import { HeroArcPanel } from './HeroArcPanel';
 import { SceneVisualsPanel } from './SceneVisualsPanel';
+import { SceneTextPanel } from './SceneTextPanel';
 import type { HeroArcState } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
 
@@ -6121,6 +6122,12 @@ export const EditorView: React.FC<EditorViewProps> = ({
             {/* TAB 1: CHARACTERS & SCENE PARTICIPANTS ("Вивести фотографії невеликого розміру з зображенням персонажів...") */}
             {rightPanelTab === 'scene' && (
               <div className="space-y-4">
+                <SceneTextPanel key={JSON.stringify([book.id, activeChapter?.id, activeSection?.id, currentRole])}
+                  book={book} section={activeSection}
+                  editable={!isReader && roleInfo.permissions.canManagePlot}
+                  canImport={roleInfo.permissions.canImportBook}
+                  canManageCharacters={roleInfo.permissions.canManageCharacters}
+                  onUpdateBook={onUpdateBook} onSelectSection={onSelectSection} />
 
                 {/* Хто в сцені (Т2.3 В2): герої розділу з портретами з бібліотеки
                     ілюстрацій і ілюстрації сцени — з ядра; без ядра не показується. */}
