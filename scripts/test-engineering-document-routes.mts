@@ -17,8 +17,8 @@ const server=app.listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('l
 const base='http://127.0.0.1:'+(server.address() as any).port;
 const send=(bundle:string,user='owner',uid='uid-'+user)=>fetch(base+'/api/engineering/documents',{method:'POST',headers:{'Content-Type':'application/json','X-Fixture-User':user,'X-Engineering-Client':'marketplace-v1','X-Engineering-Uid':uid},body:JSON.stringify({bundle})});
 try{
- const pdf=await PDFDocument.create();pdf.addPage([841.89,595.28]).drawRectangle({x:40,y:40,width:100,height:50});const bytes=await pdf.save();
  for(const constructor of NATIVE_CONSTRUCTORS){
+  const pdf=await PDFDocument.create();for(let i=0;i<(constructor==='wardrobe'?64:1);i++)pdf.addPage([841.89,595.28]).drawRectangle({x:40,y:40,width:100,height:50});const bytes=await pdf.save();
   const project={schema:'fusionlab.constructor.drawing',version:1,title:'Fixture '+constructor,constructor,source:{dimensions:{width:800,height:900},fixture:true},fields:{},requirements:{}};
   const bundle=encodeEngineering(JSON.stringify(project),bytes,'Editable measurement notes');
   assert.equal((await send(bundle,'guest')).status,401);

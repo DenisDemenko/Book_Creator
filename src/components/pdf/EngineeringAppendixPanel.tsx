@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { detectBookDrawingSlots, type SheetSlots, type SlotPage, type PhotoSlot, declaredDrawingSlots } from '../../utils/drawingSlots';
 import { DrawingMaterialsPanel } from './DrawingMaterialsPanel';
 import { drawingDigest, drawingMaterialsApi, type SheetMaterial } from '../../utils/drawingMaterials';
-import { inspectEngineeringAppendix, mergeEngineeringAppendices, MAX_APPENDICES, MAX_APPENDIX_BYTES, MAX_APPENDIX_TOTAL, type DrawingAppendix, type AppendixInfo, type AppendixRange } from '../../utils/engineeringAppendices';
+import { inspectEngineeringAppendix, mergeEngineeringAppendices, MAX_APPENDICES, MAX_APPENDIX_BYTES, MAX_APPENDIX_TOTAL, MAX_WARDROBE_DRAWING_PAGES, type DrawingAppendix, type AppendixInfo, type AppendixRange } from '../../utils/engineeringAppendices';
 
 type Entry = DrawingAppendix & AppendixInfo & { id: number };
 type Props = { basePdf: Blob | null; basePages: number | null; ready: boolean; initialAppendix?: DrawingAppendix; bookId?:string };
@@ -189,7 +189,7 @@ export function EngineeringAppendixPanel({basePdf,basePages,ready,initialAppendi
       Додати PDF креслень
       <input type="file" multiple aria-label="Додати PDF креслень" disabled={busy||entries.length>=MAX_APPENDICES} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void selectFiles(files);}}/>
     </label>
-    <p className="text-xs text-slate-400">До 10 комплектів по 30 аркушів, 20 МіБ на файл, разом 60 МіБ. PDF із креслярського комплекту зберігається разом із проєктом. Файли, додані кнопкою вище, доступні лише в цій сесії.</p>
+    <p className="text-xs text-slate-400">До 10 комплектів по 30 аркушів{initialAppendix?.nativeWardrobe?` (нативний комплект шафи — до ${MAX_WARDROBE_DRAWING_PAGES} аркушів)`:null}, 20 МіБ на файл, разом 60 МіБ. PDF із креслярського комплекту зберігається разом із проєктом. Файли, додані кнопкою вище, доступні лише в цій сесії.</p>
     {entries.map((entry,i)=>{
       const first=upcoming,last=first+entry.pages-1;upcoming=last+1;
       return <div key={entry.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 p-2">
