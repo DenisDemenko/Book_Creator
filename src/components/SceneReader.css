@@ -1,0 +1,44 @@
+.scene-summary-input,
+.scene-reader-text {
+  box-sizing: border-box;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+.scene-summary-input {
+  display: block;
+  width: 100%;
+  min-height: 12rem;
+  height: clamp(12rem, 42dvh, 26rem);
+  padding: 0.75rem;
+  font-size: max(16px, 1rem);
+  resize: vertical;
+}
+
+.scene-reader[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  box-sizing: border-box;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  overflow: hidden;
+}
+
+.scene-reader-text {
+  width: 100%;
+  max-width: 70ch;
+  margin-inline: auto;
+  padding: 1rem 1rem 2rem;
+  font-size: 1.125rem;
+  overscroll-behavior-y: contain;
+}

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Book, Scene, CharacterInScene } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
+import './SceneReader.css';
 
 interface ScenarioViewProps {
   book: Book;
@@ -33,7 +34,9 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
   onNavigateToSection,
   onSaveBook,
 }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const reader = React.useRef<HTMLDialogElement>(null);
+  const summaryId = React.useId();
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [isEditingSynopsis, setIsEditingSynopsis] = useState(false);
   const [isAnalyzingDrama, setIsAnalyzingDrama] = useState(false);
@@ -138,7 +141,7 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
   };
 
   return (
-    <div className="flex-1 p-4 lg:p-6 overflow-y-auto bg-slate-900 text-slate-100 space-y-6">
+    <div className="flex-1 min-w-0 px-2 py-4 sm:px-4 lg:p-6 overflow-y-auto bg-slate-900 text-slate-100 space-y-6">
       
       {/* Header Bento Box */}
       <div className="nova-glass-dark rounded-2xl p-6 border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -156,7 +159,7 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {onSaveBook && (
             <button
               onClick={onSaveBook}
@@ -360,11 +363,11 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
 
         {/* ACTIVE SCENE DOSSIER */}
         {selectedItem ? (
-          <div className="lg:col-span-2 space-y-4">
-            <div className="p-5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-4">
+          <div className="min-w-0 lg:col-span-2 space-y-4">
+            <div className="p-2.5 sm:p-5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-4">
               
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="text-xs font-bold text-cyan-400 uppercase tracking-wider">
                     {t('scenario.actLabel', { n: String(selectedItem.scene.act), chapter: selectedItem.chapterTitle })}
                   </span>
@@ -418,13 +421,35 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 block mb-1">{t('scenario.summaryLabel')}</label>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1">
+                  <label htmlFor={summaryId} className="text-sm font-medium text-slate-200">{t('scenario.summaryLabel')}</label>
+                  <button type="button" aria-haspopup="dialog"
+                    className="min-h-11 rounded-xl px-3 text-sm font-semibold bg-slate-800 text-slate-100 hover:bg-slate-700"
+                    onClick={() => reader.current?.showModal()}>
+                    {lang === 'en' ? 'Full screen' : 'На весь екран'}
+                  </button>
+                </div>
                 <textarea
-                  rows={2}
+                  key={selectedItem.scene.id}
+                  id={summaryId}
+                  rows={10}
                   value={selectedItem.scene.summary}
                   onChange={(e) => handleUpdateScene({ ...selectedItem.scene, summary: e.target.value })}
-                  className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-200"
+                  className="scene-summary-input rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
                 />
+                <dialog ref={reader} key={selectedItem.scene.id + '-reader'}
+                  aria-labelledby={summaryId + '-title'} className="scene-reader bg-slate-900 text-slate-100">
+                  <header className="flex items-center justify-between gap-2 border-b border-slate-700 px-4 py-2">
+                    <h3 id={summaryId + '-title'} className="min-w-0 line-clamp-2 text-base font-semibold">
+                      {selectedItem.scene.title || t('scenario.summaryLabel')}
+                    </h3>
+                    <button type="button" onClick={() => reader.current?.close()}
+                      className="min-h-11 shrink-0 rounded-xl bg-slate-800 px-3 text-sm font-semibold text-slate-100 hover:bg-slate-700">
+                      {lang === 'en' ? 'Close' : 'Закрити'}
+                    </button>
+                  </header>
+                  <div className="scene-reader-text" tabIndex={0}>{selectedItem.scene.summary}</div>
+                </dialog>
               </div>
 
               <div>
@@ -439,7 +464,7 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
 
               {/* Characters inside this Scene */}
               <div className="space-y-3 pt-2 border-t border-slate-800">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5 text-cyan-400" />
                     {t('scenario.sceneCharactersLabel', { n: String(selectedItem.scene.characters.length) })}
@@ -453,7 +478,7 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
                         e.target.value = '';
                       }
                     }}
-                    className="text-xs bg-slate-900 border border-slate-700 text-slate-200 rounded-lg px-2 py-1"
+                    className="max-w-full text-xs bg-slate-900 border border-slate-700 text-slate-200 rounded-lg px-2 py-1"
                     defaultValue=""
                   >
                     <option value="" disabled>{t('scenario.addCharacterOption')}</option>
