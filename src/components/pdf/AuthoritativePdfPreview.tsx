@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileCheck2, RefreshCw, TriangleAlert } from 'lucide-react';
 import { EngineeringAppendixPanel } from './EngineeringAppendixPanel';
 import { base64ToBytes } from '../../utils/engineeringHandoff';
+import { nativeWardrobeAppendix } from '../../utils/engineeringAppendices';
 import type { Book } from '../../types';
 import type { PaginationResult } from '../../utils/canonicalPageMap';
 
@@ -29,7 +30,7 @@ export const AuthoritativePdfPreview: React.FC<AuthoritativePdfPreviewProps> = (
   const [engines, setEngines] = useState<EngineOption[]>([]);
   const [engineId, setEngineId] = useState('nova');
   const [format, setFormat] = useState<PreviewFormat>('digital');
-  const initialAppendix=useMemo(()=>book.engineeringDocument?{name:'FusionLab-drawing.pdf',bytes:base64ToBytes(book.engineeringDocument.pdfBase64)}:undefined,[book.engineeringDocument]);
+  const initialAppendix=useMemo(()=>book.engineeringDocument?{name:'FusionLab-drawing.pdf',bytes:base64ToBytes(book.engineeringDocument.pdfBase64),nativeWardrobe:nativeWardrobeAppendix(book.engineeringDocument.project)}:undefined,[book.engineeringDocument]);
   const [pdfBlob,setPdfBlob]=useState<Blob|null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pageCount, setPageCount] = useState<number | null>(null);

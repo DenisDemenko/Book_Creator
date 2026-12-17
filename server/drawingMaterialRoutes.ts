@@ -8,7 +8,7 @@ import {drawingMaterialRoot} from './drawingMaterialPath';
 import {decodeScanImage,requireExternalToken} from './external/externalApiRoutes';
 import {checkSlots,declaredDrawingSlots,type SheetSlots} from '../src/utils/drawingSlots';
 import {getAsset,listAssets,readAsset} from './media/mediaLibraryStore';
-import {drawingPreview,inspectEngineeringAppendix} from '../src/utils/engineeringAppendices';
+import {drawingPreview,inspectEngineeringAppendix,nativeWardrobeAppendix} from '../src/utils/engineeringAppendices';
 
 const REV=/^[a-f0-9]{64}$/;
 const ID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -22,14 +22,15 @@ const owner=(req:Request)=>String(req.principal?.id??'');
 const base64=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(v);
 async function sheetSet(book:StoredBook|null,user:string){
   if(!user||!book||book.ownerId!==user||book.book.privateStore)throw new Rejected(404,'Книгу не знайдено або це локальна приватна книга.');
-  const raw=(book.book.engineeringDocument as {pdfBase64?:unknown}|undefined)?.pdfBase64;
+  const bundle=book.book.engineeringDocument as {pdfBase64?:unknown;project?:unknown}|undefined;
+  const raw=bundle?.pdfBase64,nativeWardrobe=nativeWardrobeAppendix(bundle?.project);
   if(typeof raw!=='string'||raw.length>Math.ceil(20*1024*1024/3)*4||!base64(raw))throw new Rejected(404,'Збережіть книгу з імпортованим комплектом креслень.');
   const bytes=Buffer.from(raw,'base64');
   const digest=createHash('sha256').update(bytes).digest('hex');
   let info:Awaited<ReturnType<typeof inspectEngineeringAppendix>>;
-  try{info=await inspectEngineeringAppendix({name:'Drawing.pdf',bytes});}
+  try{info=await inspectEngineeringAppendix({name:'Drawing.pdf',bytes,nativeWardrobe});}
   catch{throw new Rejected(422,'Комплект креслень не вдалося перевірити.');}
-  return {bookId:book.id,title:book.title,digest,bytes,sheets:info.formats.map((format,i)=>({number:i+1,format}))};
+  return {bookId:book.id,title:book.title,digest,bytes,nativeWardrobe,sheets:info.formats.map((format,i)=>({number:i+1,format}))};
 }
 const dir=(bookId:string,digest:string)=>path.join(drawingMaterialRoot(bookId),digest);
 const materialFilename=(f:string)=>f.endsWith('.json')&&ID.test(f.slice(0,-5));
@@ -215,7 +216,7 @@ export function registerDrawingMaterialPhoneRoutes(app:Express,now?:()=>Date){
       if(materials.length){
         const photoSlots=await storedSlots(drawing.bookId,drawing.digest);
         const font=await fs.readFile(process.env.DRAWING_PREVIEW_FONT||'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf');
-        const preview=await drawingPreview({name:'Drawing.pdf',bytes:drawing.bytes,materials,photoSlots},font)
+        const preview=await drawingPreview({name:'Drawing.pdf',bytes:drawing.bytes,materials,photoSlots,nativeWardrobe:drawing.nativeWardrobe},font)
           .catch(()=>{throw new Rejected(422,'Не вдалося розмістити матеріали. Перевірте розміри блоків і довжину підписів.');});
         return sendPdf(Buffer.from(preview));
       }

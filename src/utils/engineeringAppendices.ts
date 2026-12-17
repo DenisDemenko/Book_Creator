@@ -2,15 +2,25 @@ import { PDFDocument, PDFDict, PDFName, PDFStream, PDFArray, rgb, type PDFObject
 import fontkit from '@pdf-lib/fontkit';
 import type { SheetMaterial } from './drawingMaterials';
 import {checkSlots,type PhotoSlot,type SheetSlots} from './drawingSlots';
+import {isNativeDrawingProject} from './engineeringHandoff';
 
 export const MAX_APPENDIX_BYTES = 20 * 1024 * 1024;
 export const MAX_APPENDIX_TOTAL = 60 * 1024 * 1024;
 export const MAX_APPENDICES = 10;
 const MAX_DRAWING_PAGES = 30;
+// A wardrobe may have one or more manufacturing pages per panel, plus
+// hardware and cutting sheets. Keep the ordinary upload limit and all
+// byte/complexity/active-content checks; only native wardrobe packages
+// get a larger, bounded page allowance.
+export const MAX_WARDROBE_DRAWING_PAGES = 300;
+export function nativeWardrobeAppendix(project:unknown):boolean {
+  try { const p=typeof project==='string'?JSON.parse(project):project;return isNativeDrawingProject(p)&&p.constructor==='wardrobe'; }
+  catch {return false;}
+}
 const MAX_BOOK_PAGES = 1000;
 const ISO_MM = [[841,1189],[594,841],[420,594],[297,420],[210,297]] as const;
 const PT_PER_MM = 72 / 25.4;
-export type DrawingAppendix = { name: string; bytes: Uint8Array; materials?: readonly SheetMaterial[]; photoSlots?: readonly SheetSlots[] };
+export type DrawingAppendix = { name: string; bytes: Uint8Array; materials?: readonly SheetMaterial[]; photoSlots?: readonly SheetSlots[]; nativeWardrobe?: boolean };
 export type AppendixInfo = { name: string; pages: number; formats: string[] };
 export type AppendixRange = AppendixInfo & { first: number; last: number };
 
@@ -63,7 +73,8 @@ async function loadAppendix(input: DrawingAppendix) {
   const doc = await PDFDocument.load(input.bytes, { updateMetadata: false, throwOnInvalidObject: true });
   noActiveContent(doc);
   const pages = doc.getPageCount();
-  if (pages < 1 || pages > MAX_DRAWING_PAGES) throw new Error('Один комплект має містити від 1 до 30 аркушів.');
+  const maxPages=input.nativeWardrobe===true?MAX_WARDROBE_DRAWING_PAGES:MAX_DRAWING_PAGES;
+  if (pages < 1 || pages > maxPages) throw new Error('Один комплект має містити від 1 до '+maxPages+' аркушів.');
   const formats = doc.getPages().map(pageFormat);
   return { doc, info: { name: input.name, pages, formats } };
 }

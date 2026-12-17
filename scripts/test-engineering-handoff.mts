@@ -19,6 +19,17 @@ const combined=await mergeEngineeringAppendices(bytes,[{name:'drawing.pdf',bytes
 await assert.rejects(()=>importEngineeringDocument(new Blob(['{}']),'writer'));
 console.log('Engineering import, editable text, native project retention, both templates, catalog and vector append: PASS');
 
+const wardrobePdf=await PDFDocument.create();
+for(let i=0;i<64;i++)wardrobePdf.addPage([841.89,595.28]);
+const wardrobeBytes=await wardrobePdf.save();
+const wardrobeProject=JSON.stringify({schema:'fusionlab.constructor.drawing',version:1,title:'Шафа 3000 × 2400',constructor:'wardrobe',source:{design:{height:2400}},fields:{},requirements:{}});
+const wardrobeBook=await importEngineeringDocument(new Blob([encodeEngineering(wardrobeProject,wardrobeBytes)]),'writer');
+assert.equal(wardrobeBook.engineeringDocument?.project,wardrobeProject);
+assert.deepEqual(base64ToBytes(wardrobeBook.engineeringDocument!.pdfBase64),wardrobeBytes);
+assert.ok(wardrobeBook.chapters[0].sections[0].content.includes('64 арк.'));
+await assert.rejects(()=>importEngineeringDocument(new Blob([encodeEngineering(project,wardrobeBytes)]),'writer'),/30 аркушів/);
+console.log('Native wardrobe 64-sheet book import, exact PDF and ordinary 30-sheet limit: PASS');
+
 const instruction='Технологічна інструкція\n\n1. Підготувати заготовку.\n2. Контроль Ø12 мм.\nНе для виробництва.';
 const withInstruction=encodeEngineering(project,bytes,instruction);
 const reopened=await importEngineeringDocument(new Blob([withInstruction]),'writer');

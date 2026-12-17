@@ -2,7 +2,7 @@ import React, {useEffect,useState,useRef,useMemo} from 'react';
 import type {Book} from '../types';
 import {applyBookDesignTheme} from '../data/bookDesignThemeCatalog';
 import {base64ToBytes,stageEngineering,isNativeDrawingProject} from '../utils/engineeringHandoff';
-import {inspectEngineeringAppendix} from '../utils/engineeringAppendices';
+import {inspectEngineeringAppendix,nativeWardrobeAppendix} from '../utils/engineeringAppendices';
 import {DrawingSheetPreview} from './pdf/EngineeringAppendixPanel';
 import {DrawingMaterialsPanel} from './pdf/DrawingMaterialsPanel';
 import {declaredDrawingSlots,detectBookDrawingSlots,type SheetSlots,type SlotPage,type PhotoSlot} from '../utils/drawingSlots';
@@ -23,9 +23,9 @@ export function EngineeringDocumentPanel({book,onUpdate,canEditLayout,onOpenPdfE
  useEffect(()=>{
   let active=true;setPreview(null);setPreviewError('');
   const source=data?.pdfBase64;if(!source)return;
-  void (async()=>{const bytes=base64ToBytes(source);const info=await inspectEngineeringAppendix({name:'FusionLab-drawing.pdf',bytes});const specs=await declaredDrawingSlots(bytes);if(active)setPreview({source,bytes,pages:info.pages,pageSizes:specs.map(s=>s.page),declared:specs.flatMap((s,i)=>s.slots.length?[{sheet:i+1,slots:s.slots}]:[])});})().catch(()=>{if(active)setPreviewError('Не вдалося показати креслення. Спробуйте завантажити оригінальний PDF.');});
+  void (async()=>{const bytes=base64ToBytes(source);const info=await inspectEngineeringAppendix({name:'FusionLab-drawing.pdf',bytes,nativeWardrobe:nativeWardrobeAppendix(data?.project)});const specs=await declaredDrawingSlots(bytes);if(active)setPreview({source,bytes,pages:info.pages,pageSizes:specs.map(s=>s.page),declared:specs.flatMap((s,i)=>s.slots.length?[{sheet:i+1,slots:s.slots}]:[])});})().catch(()=>{if(active)setPreviewError('Не вдалося показати креслення. Спробуйте завантажити оригінальний PDF.');});
   return ()=>{active=false;};
- },[data?.pdfBase64]);
+ },[data?.pdfBase64,data?.project]);
  if(!data)return null;
  async function moveSlot(sheet:number,slot:PhotoSlot){
   if(!preview||!materialsReady||moveLock.current||!canEditLayout||book.accessRestricted)return;
