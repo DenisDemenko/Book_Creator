@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
 
 /**
  * Прозорість БЛОКІВ студії над фото-фоном (StudioBackdrop).
@@ -21,7 +21,10 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 /** Ключ у localStorage. Той самий префікс `nova_`, що й у решти налаштувань. */
 const STORAGE_KEY = 'nova_blocks_opacity';
 
-/** За замовчуванням блоки на 75% — так просив власник. */
+// Старе налаштування зберігаємо для нічної теми. Удень фото вимкнене
+// до першого ручного зменшення непрозорості в цій темі.
+const LIGHT_KEY = 'nova_blocks_opacity_light';
+export const LIGHT_BLOCKS_OPACITY_DEFAULT = 1;
 export const BLOCKS_OPACITY_DEFAULT = 0.75;
 
 /** Zero hides the UI except for the reset control. */
@@ -41,7 +44,7 @@ interface BlocksOpacityValue {
   blocksOpacity: number;
   /** Приймає 0..1 (затискає в межі), пише в CSS-змінну й у localStorage. */
   setBlocksOpacity: (value: number) => void;
-  /** Скидає до 75%. */
+  /** Повертає типове значення поточної теми. */
   resetBlocksOpacity: () => void;
 }
 
@@ -52,9 +55,9 @@ function clampBlocks(value: number): number {
   return Math.round(Math.min(1, Math.max(BLOCKS_OPACITY_MIN, value)) * 100) / 100;
 }
 
-function readInitial(): number {
+function readInitial(key: string, fallback: number): number {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(key);
     if (stored !== null) {
       const n = stored.trim() ? Number(stored) : NaN;
       if (Number.isFinite(n) && n >= 0 && n <= 1) return clampBlocks(n);
@@ -62,7 +65,7 @@ function readInitial(): number {
   } catch {
     /* localStorage недоступний (приватний режим тощо) — типове значення */
   }
-  return BLOCKS_OPACITY_DEFAULT;
+  return fallback;
 }
 
 /**
@@ -71,7 +74,7 @@ function readInitial(): number {
  * Живе окремим прямим нащадком `.app-shell-root` із класом
  * `ui-opacity-exempt` — тому сама прозорість її не чіпає (див. index.css).
  */
-const RescuePill: React.FC<{ value: number; onReset: () => void }> = ({ value, onReset }) => (
+const RescuePill: React.FC<{ value: number; percent: number; onReset: () => void }> = ({ value, percent, onReset }) => (
   <div className="ui-opacity-exempt fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] flex items-center gap-3 rounded-2xl border border-white/25 bg-slate-950/90 px-4 py-2.5 text-slate-100 shadow-2xl backdrop-blur-md">
     <span className="text-[11px] font-semibold">
       Непрозорість блоків студії {Math.round(value * 100)}% — поверніть видимість за потреби.
@@ -81,7 +84,7 @@ const RescuePill: React.FC<{ value: number; onReset: () => void }> = ({ value, o
       onClick={onReset}
       className="rounded-xl bg-cyan-500/90 px-3 py-1.5 text-[11px] font-bold text-slate-950 transition-colors hover:bg-cyan-400"
     >
-      Повернути 75%
+      Повернути {percent}%
     </button>
   </div>
 );
@@ -92,24 +95,32 @@ const RescuePill: React.FC<{ value: number; onReset: () => void }> = ({ value, o
  * сесіями. DOM не обгортає нічим: рендерить дітей і — за потреби — рятівну
  * пігулку, тож розкладка `.app-shell-root` лишається незмінною.
  */
-export const BlocksOpacityProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [blocksOpacity, setValue] = useState<number>(readInitial);
-
+export const BlocksOpacityProvider: React.FC<{
+  children: React.ReactNode;
+  theme?: 'dark' | 'light';
+}> = ({ children, theme = 'dark' }) => {
+  const [values, setValues] = useState(() => ({
+    dark: readInitial(STORAGE_KEY, BLOCKS_OPACITY_DEFAULT),
+    light: readInitial(LIGHT_KEY, LIGHT_BLOCKS_OPACITY_DEFAULT),
+  }));
+  const fallback = theme === 'light' ? LIGHT_BLOCKS_OPACITY_DEFAULT : BLOCKS_OPACITY_DEFAULT;
+  const blocksOpacity = values[theme];
   const setBlocksOpacity = useCallback((value: number) => {
-    setValue(clampBlocks(value));
-  }, []);
-
-  const resetBlocksOpacity = useCallback(() => {
-    setValue(BLOCKS_OPACITY_DEFAULT);
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.style.setProperty('--ui-blocks-opacity', String(blocksOpacity));
+    const next = Number.isFinite(value) ? clampBlocks(value) : fallback;
+    setValues(previous => ({ ...previous, [theme]: next }));
     try {
-      localStorage.setItem(STORAGE_KEY, String(blocksOpacity));
+      localStorage.setItem(theme === 'light' ? LIGHT_KEY : STORAGE_KEY, String(next));
     } catch {
-      /* не критично */
+      /* Private mode can disable storage. */
     }
+  }, [theme, fallback]);
+
+  const resetBlocksOpacity = useCallback(() => setBlocksOpacity(fallback), [setBlocksOpacity, fallback]);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--ui-blocks-opacity', String(blocksOpacity));
+    return () => { root.style.removeProperty('--ui-blocks-opacity'); };
   }, [blocksOpacity]);
 
   const api = useMemo<BlocksOpacityValue>(
@@ -121,7 +132,7 @@ export const BlocksOpacityProvider: React.FC<{ children: React.ReactNode }> = ({
     <BlocksOpacityContext.Provider value={api}>
       {children}
       {blocksOpacity < BLOCKS_OPACITY_RESCUE_BELOW && (
-        <RescuePill value={blocksOpacity} onReset={resetBlocksOpacity} />
+        <RescuePill value={blocksOpacity} percent={fallback * 100} onReset={resetBlocksOpacity} />
       )}
     </BlocksOpacityContext.Provider>
   );

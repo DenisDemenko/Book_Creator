@@ -127,7 +127,10 @@ console.log('\nПрозорість блоків (BlocksOpacityContext + пов�
 
   t('обидва типи карток мають суцільну основу під градієнтом',
     /:is\(\.glass-panel, \.glass-panel-elevated[^}]+background-color: var\(--studio-surface-base\)/.test(css));
-  t('типові 75%', /BLOCKS_OPACITY_DEFAULT\s*=\s*0\.75\b/.test(ctx));
+  t('типові 75% уночі', /BLOCKS_OPACITY_DEFAULT\s*=\s*0\.75\b/.test(ctx));
+  t('удень окреме значення, типово 100% і без фото',
+    /LIGHT_BLOCKS_OPACITY_DEFAULT = 1;/.test(ctx) && /nova_blocks_opacity_light/.test(ctx) &&
+    /theme === 'light' && blocksOpacity === 1\) return null/.test(read('src/components/StudioBackdrop.tsx')));
   t('значення їде в CSS-змінну --ui-blocks-opacity',
     /--ui-blocks-opacity/.test(ctx) && /--ui-blocks-opacity/.test(css));
   t('правило діє на блоки, але не на фон і не на рятівну пігулку',
@@ -163,7 +166,7 @@ console.log('\nФон підключено до студії (App.tsx):');
   t('StudioBackdrop стоїть першим у шкаралупі',
     /app-shell-root[^>]*>\s*\{?[\s\S]{0,400}?<StudioBackdrop\s*\/>/.test(app));
   t('блоки студії обгорнуто в BlocksOpacityProvider',
-    /<BlocksOpacityProvider>/.test(app) && /<\/BlocksOpacityProvider>/.test(app));
+    /<BlocksOpacityProvider theme=\{theme\}>/.test(app) && /<\/BlocksOpacityProvider>/.test(app));
   t('модалки лишились ПОЗА прозорістю (закриття після робочої області)',
     app.indexOf('</BlocksOpacityProvider>') < app.indexOf('<VersionSnapshotModal'));
 }

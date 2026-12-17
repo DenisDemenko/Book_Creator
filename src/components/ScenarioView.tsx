@@ -28,6 +28,93 @@ interface ScenarioViewProps {
   onSaveBook?: () => void;
 }
 
+type SceneItem = { scene: Scene; chapterId: string; chapterTitle: string; sectionId: string };
+
+const ROW_HEIGHT = 148;
+const BUFFER = 4;
+
+// One scroll surface, including on iOS. Only mount rows near the viewport.
+const SceneList = React.memo(function SceneList({ items, selected, open }: {
+  items: SceneItem[];
+  selected: string | null;
+  open: (id: string) => void;
+}) {
+  const { t, lang } = useLanguage();
+  const host = React.useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState('');
+  const [first, setFirst] = useState(0);
+  const filtered = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(({ scene, chapterTitle }, i) =>
+      String(i + 1) === q || scene.title.toLowerCase().includes(q) || chapterTitle.toLowerCase().includes(q));
+  }, [items, query]);
+
+  const row = Math.min(first, Math.max(0, filtered.length - 1));
+  const start = Math.max(0, row - BUFFER);
+  const end = Math.min(filtered.length, row + BUFFER + 10);
+  const label = lang === 'en' ? 'Scene number or title' : 'Номер або назва сцени';
+  function jump(index: number) {
+    if (index < 0 || index >= filtered.length || !host.current) return;
+    const el = host.current;
+    el.scrollTop = index * ROW_HEIGHT;
+    setFirst(Math.floor(el.scrollTop / ROW_HEIGHT));
+    requestAnimationFrame(() => el.querySelector<HTMLButtonElement>(`[data-row="${index}"]`)?.focus({ preventScroll: true }));
+  }
+
+  return (
+    <div className="space-y-3 min-w-0" data-tour="scenario__4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          {t('scenario.allScenesHeading', { n: String(items.length) })}
+        </h3>
+        <input type="search" data-tour="scenario__5" value={query} aria-label={label} placeholder={label}
+          className="min-w-0 w-full sm:w-72 px-3 py-2 rounded-lg text-base bg-slate-950 text-slate-100 border border-slate-700"
+          onChange={e => {
+            setQuery(e.target.value);
+            if (host.current) host.current.scrollTop = 0;
+            setFirst(0);
+          }} />
+      </div>
+      {query && <p role="status">{lang === 'en' ? 'Matches' : 'Знайдено'} · {filtered.length}</p>}
+      <div ref={host} className="scene-viewport" role="list" aria-label={label} tabIndex={0}
+        onScroll={e => setFirst(Math.max(0, Math.floor(e.currentTarget.scrollTop / ROW_HEIGHT)))}>
+        <div style={{ position: 'relative', height: filtered.length * ROW_HEIGHT }}>
+          {filtered.slice(start, end).map(({ scene, chapterTitle }, offset) => {
+            const i = start + offset;
+            const active = scene.id === selected;
+            return (
+              <div role="listitem" aria-posinset={i + 1} aria-setsize={filtered.length}
+                key={scene.id} style={{ position: 'absolute', insetInline: 0, top: i * ROW_HEIGHT, height: ROW_HEIGHT - 8 }}>
+                <button type="button" data-row={i} aria-haspopup="dialog" aria-current={active || undefined}
+                  onClick={() => open(scene.id)}
+                  onKeyDown={e => {
+                    const target = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 :
+                      e.key === 'Home' ? 0 : e.key === 'End' ? filtered.length - 1 : null;
+                    if (target !== null) { e.preventDefault(); jump(target); }
+                  }}
+                  className={`scene-card border text-left ${active
+                    ? 'bg-slate-950 border-cyan-500' : 'bg-slate-950/50 border-slate-800 hover:border-cyan-500'}`}>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-xs truncate font-semibold text-cyan-400">
+                      {t('scenario.actLabel', { n: String(scene.act), chapter: chapterTitle === scene.title ? '' : chapterTitle }).replace(/\s*•\s*$/, '')}
+                    </span>
+                    <span className="text-xs font-bold text-amber-400 flex items-center gap-1 shrink-0">
+                      <Flame className="w-3 h-3" /> {scene.intensityScore}/10
+                    </span>
+                  </span>
+                  <span className="scene-preview font-bold text-slate-100">{scene.title}</span>
+                  <span className="scene-preview text-slate-400">{scene.summary.slice(0, 210)}</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export const ScenarioView: React.FC<ScenarioViewProps> = ({
   book,
   onUpdateBook,
@@ -41,36 +128,49 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
   const [isEditingSynopsis, setIsEditingSynopsis] = useState(false);
   const [isAnalyzingDrama, setIsAnalyzingDrama] = useState(false);
 
-  // Extract all scenes from all chapters/sections
-  const allScenes: { scene: Scene; chapterId: string; chapterTitle: string; sectionId: string; sectionTitle: string }[] = [];
-  book.chapters.forEach((chap) => {
-    chap.sections.forEach((sec) => {
-      if (sec.scene) {
-        allScenes.push({
-          scene: sec.scene,
-          chapterId: chap.id,
-          chapterTitle: chap.title,
-          sectionId: sec.id,
-          sectionTitle: sec.title,
-        });
+  const modal = React.useRef<HTMLDialogElement>(null);
+  const [showDetails, setShowDetails] = useState(false);
+  const allScenes = React.useMemo(() => {
+    const items: SceneItem[] = [];
+    for (const chapter of book.chapters) {
+      for (const section of chapter.sections) {
+        if (section.scene) items.push({ scene: section.scene, chapterId: chapter.id,
+          chapterTitle: chapter.title, sectionId: section.id });
       }
+    }
+    return items;
+  }, [book.chapters]);
+  const selectedItem = allScenes.find(item => item.scene.id === selectedSceneId);
+  const openScene = React.useCallback((id: string) => {
+    setSelectedSceneId(id);
+    setShowDetails(true);
+  }, []);
+  const activeId = showDetails ? selectedItem?.scene.id : undefined;
+  React.useLayoutEffect(() => {
+    const dialog = modal.current;
+    if (!dialog || !activeId) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [activeId]);
+
+  // All scores contribute to the curve. Only paint a few legible markers.
+  const curve = React.useMemo(() => allScenes.map(({ scene }, i) =>
+    `${3 + 94 * i / Math.max(1, allScenes.length - 1)},${90 - 8 * scene.intensityScore}`
+  ).join(' '), [allScenes]);
+  const markers = React.useMemo(() => {
+    const count = Math.min(allScenes.length, 10);
+    return Array.from({ length: count }, (_, i) =>
+      Math.round(i * (allScenes.length - 1) / Math.max(1, count - 1)));
+  }, [allScenes.length]);
+
+  // Keep unrelated chapters and sections referentially stable.
+  const handleUpdateScene = (updatedScene: Scene, source = book) => {
+    if (!selectedItem) return;
+    const chapters = source.chapters.map(chapter => chapter.id !== selectedItem.chapterId ? chapter : {
+      ...chapter, sections: chapter.sections.map(section => section.id === selectedItem.sectionId
+        ? { ...section, scene: updatedScene } : section),
     });
-  });
-
-  const selectedItem = allScenes.find((s) => s.scene.id === selectedSceneId) || allScenes[0];
-
-  // Update scene details
-  const handleUpdateScene = (updatedScene: Scene) => {
-    const updatedChapters = book.chapters.map((chap) => ({
-      ...chap,
-      sections: chap.sections.map((sec) => {
-        if (sec.scene?.id === updatedScene.id) {
-          return { ...sec, scene: updatedScene };
-        }
-        return sec;
-      }),
-    }));
-    onUpdateBook({ ...book, chapters: updatedChapters });
+    onUpdateBook({ ...source, chapters });
   };
 
   // Add character to scene
@@ -104,6 +204,10 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
     handleUpdateScene(updatedScene);
   };
 
+  // Closing a scene must not let a late response overwrite later edits.
+  const currentBook = React.useRef(book);
+  React.useLayoutEffect(() => { currentBook.current = book; }, [book]);
+
   // Run AI Drama Analysis
   const handleAnalyzeDramaturgy = async () => {
     if (!selectedItem) return;
@@ -126,12 +230,16 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
       });
 
       const data = await res.json();
-      if (data.dramaturgyAnalysis) {
+      const latest = currentBook.current;
+      if (data.dramaturgyAnalysis && latest.id === book.id) {
+        const chapter = latest.chapters.find(c => c.id === selectedItem.chapterId);
+        const scene = chapter?.sections.find(s => s.id === selectedItem.sectionId)?.scene;
+        if (!scene || scene.id !== selectedItem.scene.id) return;
         handleUpdateScene({
-          ...selectedItem.scene,
-          intensityScore: data.intensityScore || selectedItem.scene.intensityScore,
+          ...scene,
+          intensityScore: data.intensityScore || scene.intensityScore,
           aiDramaturgyNotes: data.dramaturgyAnalysis + `\n\n${t('scenario.aiTipsPrefix')}\n` + (data.keyRecommendations || []).map((r: string) => `• ${r}`).join('\n'),
-        });
+        }, latest);
       }
     } catch (err) {
       console.error('Error analyzing drama:', err);
@@ -253,7 +361,12 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
 
         {/* Interactive SVG Emotional Curve */}
         <div className="w-full h-48 bg-slate-900/60 rounded-xl p-4 relative flex items-end border border-slate-800/80">
-          <svg className="w-full h-full overflow-visible">
+          <svg className="w-full h-full overflow-visible" onClick={e => {
+            if (!allScenes.length) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const x = ((e.clientX - rect.left) / rect.width - 0.03) / 0.94;
+            openScene(allScenes[Math.round(Math.max(0, Math.min(1, x)) * (allScenes.length - 1))].scene.id);
+          }}>
             {/* Grid Lines */}
             <line x1="0" y1="20%" x2="100%" y2="20%" stroke="#334155" strokeDasharray="4" strokeWidth="1" />
             <line x1="0" y1="50%" x2="100%" y2="50%" stroke="#334155" strokeDasharray="4" strokeWidth="1" />
@@ -261,18 +374,10 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
 
             {/* Tension Path */}
             {allScenes.length > 1 && (
-              <polyline
-                fill="none"
-                stroke="url(#tensionGradient)"
-                strokeWidth="3"
-                points={allScenes
-                  .map((item, index) => {
-                    const x = (index / (allScenes.length - 1)) * 94 + 3; // percentage
-                    const y = 100 - (item.scene.intensityScore / 10) * 80 - 10; // percentage
-                    return `${x}%,${y}%`;
-                  })
-                  .join(' ')}
-              />
+              <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                <polyline fill="none" stroke="url(#tensionGradient)" strokeWidth="3"
+                  vectorEffect="non-scaling-stroke" points={curve} />
+              </svg>
             )}
 
             {/* Gradient definition */}
@@ -285,7 +390,8 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
             </defs>
 
             {/* Nodes on curve */}
-            {allScenes.map((item, index) => {
+            {markers.map(index => {
+              const item = allScenes[index];
               const xPercent = (index / Math.max(1, allScenes.length - 1)) * 94 + 3;
               const yPercent = 100 - (item.scene.intensityScore / 10) * 80 - 10;
               const isSelected = item.scene.id === selectedItem?.scene.id;
@@ -293,7 +399,7 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
               return (
                 <g
                   key={item.scene.id}
-                  onClick={() => setSelectedSceneId(item.scene.id)}
+                  onClick={e => { e.stopPropagation(); openScene(item.scene.id); }}
                   className="cursor-pointer group"
                 >
                   <circle
@@ -322,71 +428,65 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
         </div>
       </div>
 
-      {/* 3-ACT SCENARIO BREAKDOWN & SCENE DETAIL */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        {/* SCENES LIST COLUMN */}
-        <div className="space-y-3" data-tour="scenario__4">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            {t('scenario.allScenesHeading', { n: String(allScenes.length) })}
-          </h3>
-          <div className="space-y-2">
-            {allScenes.map((item) => {
-              const isSel = item.scene.id === selectedItem?.scene.id;
-              return (
-                <div
-                  key={item.scene.id}
-                  onClick={() => setSelectedSceneId(item.scene.id)}
-                  className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                    isSel
-                      ? 'bg-slate-950 border-cyan-500 shadow-md ring-1 ring-cyan-500/30'
-                      : 'bg-slate-950/50 border-slate-800 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-bold uppercase text-cyan-400">
-                      {t('scenario.actLabel', { n: String(item.scene.act), chapter: item.chapterTitle })}
-                    </span>
-                    <span className="text-[11px] font-bold text-amber-400 flex items-center gap-1">
-                      <Flame className="w-3 h-3" /> {item.scene.intensityScore}/10
-                    </span>
-                  </div>
-                  <h4 className="text-xs font-bold text-slate-200">{item.scene.title}</h4>
-                  <p className="text-[11px] text-slate-400 line-clamp-2 mt-1">
-                    {item.scene.summary}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+      <SceneList items={allScenes} selected={selectedSceneId} open={openScene} />
 
-        {/* ACTIVE SCENE DOSSIER */}
-        {selectedItem ? (
-          <div className="min-w-0 lg:col-span-2 space-y-4">
-            <div className="p-2.5 sm:p-5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-4">
-              
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <span className="text-xs font-bold text-cyan-400 uppercase tracking-wider">
-                    {t('scenario.actLabel', { n: String(selectedItem.scene.act), chapter: selectedItem.chapterTitle })}
-                  </span>
-                  <h3 className="text-base font-bold text-white">
-                    {selectedItem.scene.title}
-                  </h3>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => onNavigateToSection(selectedItem.chapterId, selectedItem.sectionId)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-bold text-xs shadow-xs"
-                  >
-                    <span>{t('scenario.openInEditorBtn')}</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
+      {showDetails && selectedItem && (
+        <dialog ref={modal} aria-labelledby={summaryId + '-scene'} className="scene-dialog bg-slate-950 text-slate-100"
+          onClose={e => { if (e.target === e.currentTarget && !e.currentTarget.open) setShowDetails(false); }}>
+          <header className="flex items-center justify-between gap-2 border-b border-slate-700 px-3 py-2">
+            <h3 id={summaryId + '-scene'} className="min-w-0 line-clamp-2 text-base font-bold [overflow-wrap:anywhere]">
+              {selectedItem.scene.title || t('scenario.summaryLabel')}
+            </h3>
+            <button type="button" onClick={() => modal.current?.close()}
+              className="min-h-11 shrink-0 rounded-xl bg-slate-800 px-3 text-sm font-semibold text-slate-100">
+              {lang === 'en' ? 'Close' : 'Закрити'}
+            </button>
+          </header>
+          <div className="scene-details space-y-4">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1">
+                  <label htmlFor={summaryId} className="text-sm font-medium text-slate-200">{t('scenario.summaryLabel')}</label>
+                  <button type="button" aria-haspopup="dialog"
+                    className="min-h-11 rounded-xl px-3 text-sm font-semibold bg-slate-800 text-slate-100 hover:bg-slate-700"
+                    onClick={() => {
+                      reader.current?.showModal();
+                      reader.current?.querySelector('.scene-reader-text')?.scrollTo(0, 0);
+                    }}>
+                    {lang === 'en' ? 'Full screen' : 'На весь екран'}
                   </button>
                 </div>
+                <textarea
+                  key={selectedItem.scene.id}
+                  id={summaryId}
+                  rows={10}
+                  value={selectedItem.scene.summary}
+                  onChange={(e) => handleUpdateScene({ ...selectedItem.scene, summary: e.target.value })}
+                  className="scene-summary-input rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+                />
+                <dialog ref={reader} key={selectedItem.scene.id + '-reader'}
+                  aria-labelledby={summaryId + '-title'} className="scene-reader bg-slate-900 text-slate-100">
+                  <header className="flex items-center justify-between gap-2 border-b border-slate-700 px-4 py-2">
+                    <h3 id={summaryId + '-title'} className="min-w-0 line-clamp-2 text-base font-semibold">
+                      {selectedItem.scene.title || t('scenario.summaryLabel')}
+                    </h3>
+                    <button type="button" onClick={() => reader.current?.close()}
+                      className="min-h-11 shrink-0 rounded-xl bg-slate-800 px-3 text-sm font-semibold text-slate-100 hover:bg-slate-700">
+                      {lang === 'en' ? 'Close' : 'Закрити'}
+                    </button>
+                  </header>
+                  <div className="scene-reader-text" tabIndex={0}>{selectedItem.scene.summary}</div>
+                </dialog>
               </div>
 
+              <button type="button"
+                onClick={() => {
+                  modal.current?.close();
+                  onNavigateToSection(selectedItem.chapterId, selectedItem.sectionId);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-bold text-xs shadow-xs">
+                <span>{t('scenario.openInEditorBtn')}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
               {/* Form parameters */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div>
@@ -418,38 +518,6 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
                     className="w-full p-2 rounded-lg bg-slate-900 border border-slate-800 text-amber-300 font-bold"
                   />
                 </div>
-              </div>
-
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1">
-                  <label htmlFor={summaryId} className="text-sm font-medium text-slate-200">{t('scenario.summaryLabel')}</label>
-                  <button type="button" aria-haspopup="dialog"
-                    className="min-h-11 rounded-xl px-3 text-sm font-semibold bg-slate-800 text-slate-100 hover:bg-slate-700"
-                    onClick={() => reader.current?.showModal()}>
-                    {lang === 'en' ? 'Full screen' : 'На весь екран'}
-                  </button>
-                </div>
-                <textarea
-                  key={selectedItem.scene.id}
-                  id={summaryId}
-                  rows={10}
-                  value={selectedItem.scene.summary}
-                  onChange={(e) => handleUpdateScene({ ...selectedItem.scene, summary: e.target.value })}
-                  className="scene-summary-input rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
-                />
-                <dialog ref={reader} key={selectedItem.scene.id + '-reader'}
-                  aria-labelledby={summaryId + '-title'} className="scene-reader bg-slate-900 text-slate-100">
-                  <header className="flex items-center justify-between gap-2 border-b border-slate-700 px-4 py-2">
-                    <h3 id={summaryId + '-title'} className="min-w-0 line-clamp-2 text-base font-semibold">
-                      {selectedItem.scene.title || t('scenario.summaryLabel')}
-                    </h3>
-                    <button type="button" onClick={() => reader.current?.close()}
-                      className="min-h-11 shrink-0 rounded-xl bg-slate-800 px-3 text-sm font-semibold text-slate-100 hover:bg-slate-700">
-                      {lang === 'en' ? 'Close' : 'Закрити'}
-                    </button>
-                  </header>
-                  <div className="scene-reader-text" tabIndex={0}>{selectedItem.scene.summary}</div>
-                </dialog>
               </div>
 
               <div>
@@ -554,7 +622,7 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
                   <button
                     onClick={handleAnalyzeDramaturgy}
                     disabled={isAnalyzingDrama}
-                    data-tour="scenario__5"
+                    data-tour="scenario-analysis"
                     className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-xs"
                   >
                     {isAnalyzingDrama ? t('scenario.analyzing') : t('scenario.runAnalysisBtn')}
@@ -566,11 +634,9 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
                 </p>
               </div>
 
-            </div>
           </div>
-        ) : null}
-      </div>
-
+        </dialog>
+      )}
     </div>
   );
 };

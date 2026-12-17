@@ -508,6 +508,13 @@ html[data-header-collapsed='true'] {
   opacity: var(--ui-blocks-opacity, 0.75);
 }
 
+[data-theme="light"] .app-shell-root > :not(.studio-backdrop):not(.ui-opacity-exempt) {
+  opacity: var(--ui-blocks-opacity, 1);
+}
+[data-theme="light"] .app-shell-root:not(:has(> .studio-backdrop)) {
+  background: var(--studio-nav-base, #f7f8fb);
+}
+
 /* Скляна пігулка (кнопка/чип) — для панелей тулбара («Текст/AI
    Асистент», вставка). Не чіпає наявні кнопки, доки їх явно не
    позначено класом glass-pill. */

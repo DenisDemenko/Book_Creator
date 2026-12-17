@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useBlocksOpacity } from '../context/BlocksOpacityContext';
 import { useSunLighting } from '../context/SunLightingContext';
 import { SUN_BACKGROUNDS, sunBackgroundFor } from '../data/sunBackgrounds';
 
@@ -53,6 +54,13 @@ function usePrefersReducedMotion(): boolean {
 }
 
 export const StudioBackdrop: React.FC = () => {
+  const { theme } = useSunLighting();
+  const { blocksOpacity } = useBlocksOpacity();
+  if (theme === 'light' && blocksOpacity === 1) return null;
+  return <PhotoLayers />;
+};
+
+const PhotoLayers: React.FC = () => {
   const { selectedColor } = useSunLighting();
   const target = sunBackgroundFor(selectedColor?.id);
 
