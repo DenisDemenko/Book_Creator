@@ -49,6 +49,7 @@
     "test:image-markers": "tsx scripts/test-imageMarkers.mts",
     "test:admin-os": "tsx scripts/test-adminOs.mts",
     "test:editor-toolbar": "tsx scripts/test-editorToolbar.mts",
+    "test:book-atlas": "tsx scripts/test-bookAtlas.mts",
     "test:scene-import": "tsx scripts/test-sceneImport.mts",
     "test:book-author": "tsx scripts/test-bookAuthor.mts",
     "test:furniture-product": "tsx scripts/test-furnitureProduct.mts",

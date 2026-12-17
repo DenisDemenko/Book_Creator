@@ -1,5 +1,6 @@
 import { aiDraftText } from '../../shared/aiTextOrigin';
 import { VoiceDictationButton } from './VoiceDictationButton';
+import { BookAtlas } from './BookAtlas';
 import { WorldSettingPanel } from './WorldSettingPanel';
 import { ManuscriptTagPanel } from './ManuscriptTagPanel';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
@@ -476,7 +477,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
   }, [authUserId]);
 
   // Кореневі вкладки правої панелі: «Персонажі і сцена», «Робота над текстом», «Робота з AI», «Сутності».
-  const [rightPanelTab, setRightPanelTab] = usePersistentState<'scene' | 'workText' | 'workAi' | 'entities'>(
+  const panelScrollRef = React.useRef<HTMLDivElement>(null);
+  const [rightPanelTab, setRightPanelTab] = usePersistentState<'scene' | 'atlas' | 'workText' | 'workAi' | 'entities'>(
     'nova_editor_rightPanelTab',
     isTranslator ? 'workText' : 'scene'
   );
@@ -5925,6 +5927,21 @@ export const EditorView: React.FC<EditorViewProps> = ({
             </button>
 
             <button
+              type="button"
+              onClick={() => { setRightPanelTab('atlas'); panelScrollRef.current?.scrollTo(0, 0); }}
+              data-right-tab="atlas"
+              aria-pressed={rightPanelTab === 'atlas'}
+              className={`flex-1 py-3 px-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                rightPanelTab === 'atlas'
+                  ? '[background-color:var(--sun-acc-20)] [color:var(--sun-soft)] border [border-color:var(--sun-acc-40)]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5 [color:var(--sun-acc)]" />
+              <span>{uiLang === 'en' ? 'Atlas' : 'Атлас'}</span>
+            </button>
+
+            <button
               onClick={() => {
                 setRightPanelTab('workText');
                 setRightPanelSubTab('translation');
@@ -5987,7 +6004,15 @@ export const EditorView: React.FC<EditorViewProps> = ({
           </div>
 
           {/* Tab Content Body */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+          <div ref={panelScrollRef} className="flex-1 min-w-0 overflow-y-auto p-4 space-y-4 text-xs">
+            {rightPanelTab === 'atlas' && (
+              <BookAtlas key={book.id} book={book} en={uiLang === 'en'} current={activeSection?.id}
+                onOpen={(chapterId, sectionId) => {
+                  onSelectSection(chapterId, sectionId);
+                  setRightPanelTab('scene');
+                  panelScrollRef.current?.scrollTo(0, 0);
+                }} />
+            )}
 
             {/* Сутності ядра (задача #227) — окрема коренева вкладка: це не
                 підрежим роботи з текстом і не AI-інструмент, а самостійний
