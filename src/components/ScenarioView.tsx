@@ -37,7 +37,7 @@ const BUFFER = 4;
 const SceneList = React.memo(function SceneList({ items, selected, open }: {
   items: SceneItem[];
   selected: string | null;
-  open: (id: string) => void;
+  open: (id: string, list: HTMLDivElement | null) => void;
 }) {
   const { t, lang } = useLanguage();
   const host = React.useRef<HTMLDivElement>(null);
@@ -87,7 +87,7 @@ const SceneList = React.memo(function SceneList({ items, selected, open }: {
               <div role="listitem" aria-posinset={i + 1} aria-setsize={filtered.length}
                 key={scene.id} style={{ position: 'absolute', insetInline: 0, top: i * ROW_HEIGHT, height: ROW_HEIGHT - 8 }}>
                 <button type="button" data-row={i} aria-haspopup="dialog" aria-current={active || undefined}
-                  onClick={() => open(scene.id)}
+                  onClick={() => open(scene.id, host.current)}
                   onKeyDown={e => {
                     const target = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 :
                       e.key === 'Home' ? 0 : e.key === 'End' ? filtered.length - 1 : null;
@@ -141,7 +141,9 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
     return items;
   }, [book.chapters]);
   const selectedItem = allScenes.find(item => item.scene.id === selectedSceneId);
-  const openScene = React.useCallback((id: string) => {
+  const listPosition = React.useRef<{ list: HTMLDivElement; top: number } | null>(null);
+  const openScene = React.useCallback((id: string, list?: HTMLDivElement | null) => {
+    listPosition.current = list ? { list, top: list.scrollTop } : null;
     setSelectedSceneId(id);
     setShowDetails(true);
   }, []);
@@ -432,7 +434,14 @@ export const ScenarioView: React.FC<ScenarioViewProps> = ({
 
       {showDetails && selectedItem && (
         <dialog ref={modal} aria-labelledby={summaryId + '-scene'} className="scene-dialog bg-slate-950 text-slate-100"
-          onClose={e => { if (e.target === e.currentTarget && !e.currentTarget.open) setShowDetails(false); }}>
+          onClose={e => {
+            if (e.target !== e.currentTarget || e.currentTarget.open) return;
+            setShowDetails(false);
+            // Native focus restoration on close may scroll the list by a few pixels.
+            const saved = listPosition.current;
+            listPosition.current = null;
+            if (saved?.list.isConnected) saved.list.scrollTop = saved.top;
+          }}>
           <header className="flex items-center justify-between gap-2 border-b border-slate-700 px-3 py-2">
             <h3 id={summaryId + '-scene'} className="min-w-0 line-clamp-2 text-base font-bold [overflow-wrap:anywhere]">
               {selectedItem.scene.title || t('scenario.summaryLabel')}
