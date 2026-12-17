@@ -24,7 +24,7 @@ export const DB_PATH = process.env.DATABASE_PATH || path.join(DATA_DIR, 'nova-st
 
 /** Мінімальний контракт, спільний для node:sqlite і better-sqlite3. */
 interface Statement {
-  run(...params: unknown[]): unknown;
+  run(...params: unknown[]): { changes: number | bigint };
   get(...params: unknown[]): unknown;
   all(...params: unknown[]): unknown[];
 }
