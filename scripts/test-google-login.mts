@@ -44,3 +44,19 @@ assert.equal(exchanges, 2);
 const rejected = { error: 'explicit refusal' };
 assert.deepEqual(await googleLogin({ ...options, exchange: async () => rejected }), rejected);
 console.log('PASS Google retry on click, session recovery, identity change, cancellation and explicit refusal');
+
+// A failed Google script load and an explicit Firebase refusal are different.
+const scriptFailure = await googleLogin({
+  ...options,
+  popup: async () => { throw { code: 'auth/internal-error' }; },
+});
+assert.ok('error' in scriptFailure && scriptFailure.googleRetry?.step === 'popup');
+const beforeExpired = calls;
+const expired = await googleLogin({
+  ...options,
+  retry: second.googleRetry,
+  exchange: async () => { throw { code: 'auth/user-token-expired' }; },
+});
+assert.deepEqual(expired, { error: 'provider error' });
+assert.equal(calls, beforeExpired);
+console.log('PASS Google script failure allows retry, expired credential requires fresh sign-in');
