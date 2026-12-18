@@ -559,13 +559,12 @@ export async function saveSnapshotData(
 }
 
 /** Підвантажує зліпок у момент відновлення версії. */
-export async function loadSnapshotData(snapshotId: string): Promise<Partial<Book> | undefined> {
+export async function loadSnapshotData(snapshotId: string, bookId?: string): Promise<Partial<Book> | undefined> {
   await ensureBackend();
-  if (usingFallback) {
-    return lsGet<SnapshotRecord>(`nova_snap_${snapshotId}`)?.data;
-  }
-  const rec = await idbGet<SnapshotRecord>(STORE_SNAPSHOTS, snapshotId);
-  return rec?.data;
+  const rec = usingFallback
+    ? lsGet<SnapshotRecord>(`nova_snap_${snapshotId}`)
+    : await idbGet<SnapshotRecord>(STORE_SNAPSHOTS, snapshotId);
+  return bookId !== undefined && rec?.bookId !== bookId ? undefined : rec?.data;
 }
 
 export async function deleteSnapshotData(snapshotId: string): Promise<void> {

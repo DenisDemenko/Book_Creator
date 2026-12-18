@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { Book } from '../types';
+import type { Book } from '../types';
 
 /**
  * Резервна копія книги («Резервна копія книги (ZIP)») — на відміну від
@@ -25,6 +25,7 @@ export interface BookBackupManifest {
   author: string;
   chapterCount: number;
   wordCount: number;
+  inventory?: ReturnType<typeof bookInventory>;
 }
 
 export type BookBackupErrorKind =
@@ -55,7 +56,22 @@ function countWords(book: Book): number {
  * (короткі метадані для швидкого прев'ю без розбору всього JSON) та
  * README.txt з поясненням для людини, яка відкриє архів поза застосунком.
  */
-export async function exportBookToBackupZip(book: Book): Promise<void> {
+export function bookInventory(book: Book) {
+  const sections = book.chapters.flatMap(c => c.sections);
+  return {
+    chapters: book.chapters.length, sections: sections.length,
+    textSections: sections.filter(s => s.content?.trim() || s.contentEn?.trim()).length,
+    characters: book.characters.length, scenes: sections.filter(s => s.scene).length,
+    world: Boolean(book.storyWorld), locations: book.storyLocations?.length ?? 0,
+    settings: sections.filter(s => s.setting).length,
+    versions: book.versionHistory?.length ?? 0,
+    snapshots: book.versionHistory?.filter(v => v.snapshotData).length ?? 0,
+  };
+}
+
+export async function makeBookArchive(book: Book) {
+  if (book.accessRestricted || !isPlausibleBook(book))
+    throw new BookBackupError('invalid_schema', 'Потрібна повна книга без обмежень доступу.');
   const zip = new JSZip();
 
   const manifest: BookBackupManifest = {
@@ -67,35 +83,59 @@ export async function exportBookToBackupZip(book: Book): Promise<void> {
     author: book.author,
     chapterCount: (book.chapters || []).length,
     wordCount: countWords(book),
+    inventory: bookInventory(book),
   };
 
   zip.file('manifest.json', JSON.stringify(manifest, null, 2));
-  zip.file('book.json', JSON.stringify(book, null, 2));
-  zip.file(
-    'README.txt',
-    'Це повна резервна копія проєкту книги Fusion Lab Studio.\n' +
-      'Файл book.json містить усі дані рукопису: глави, розділи, персонажів,\n' +
-      'ілюстрації, курс, верстку PDF та налаштування видання.\n\n' +
-      'Щоб продовжити роботу над книгою — на стартовій сторінці Fusion Lab Studio\n' +
-      'натисніть «Відкрити з ZIP» і виберіть цей файл.\n\n' +
-      'Не редагуйте book.json вручну без потреби: пошкоджений JSON унеможливить імпорт.\n'
-  );
+  // The complete Book is authoritative. The folders are independent reading copies.
+  zip.file('book.json', JSON.stringify(book));
+  const { chapters, characters, storyWorld, storyLocations, knowledgeFiles, illustrations,
+    versionHistory, ...project } = book;
+  const sections = chapters.flatMap(c => c.sections.map(s => ({
+    chapterId: c.id, sectionId: s.id, title: s.title, scene: s.scene, setting: s.setting,
+  })));
+  zip.file('manuscript/text.txt', chapters.map(c =>
+    [c.title, ...c.sections.map(s => [s.title, s.content, s.contentEn].filter(Boolean).join('\n'))]
+      .join('\n\n')).join('\n\n'));
+  zip.file('scenes/descriptions.txt', sections.filter(s => s.scene).map(s =>
+    [s.scene?.title || s.title, s.scene?.summary].join('\n')).join('\n\n'));
+  zip.file('characters/cards.json', JSON.stringify(characters));
+  zip.file('scenes/cards.json', JSON.stringify(sections));
+  zip.file('atlas/world.json', JSON.stringify(storyWorld ?? null));
+  zip.file('atlas/locations.json', JSON.stringify(storyLocations ?? []));
+  zip.file('atlas/settings.json', JSON.stringify(sections.filter(s => s.setting)
+    .map(({chapterId, sectionId, setting}) => ({chapterId, sectionId, setting}))));
+  zip.file('project/settings.json', JSON.stringify(project));
+  zip.file('project/files.json', JSON.stringify(knowledgeFiles ?? []));
+  zip.file('project/illustrations.json', JSON.stringify(illustrations ?? []));
+  zip.file('project/versions.json', JSON.stringify((versionHistory ?? []).map(({snapshotData, ...v}) =>
+    ({ ...v, included: !!snapshotData }))));
+  zip.file('README.txt', [
+    'Fusion Lab Studio · Повна копія книги',
+    'Виберіть «Відкрити з ZIP» у «Книга та текст» або на дашборді. Розпаковувати архів не потрібно.',
+    'Для відновлення використовується book.json. Решта файлів призначена для перегляду.',
+    'manuscript — текст, scenes — описи сцен, characters — герої, atlas — світ, локації й обстановки.',
+    'project — налаштування, ілюстрації, база знань та перелік версій.',
+    'Вбудовані матеріали збережено. Зовнішні файли залишаються посиланнями.',
+    'До копії входять лише доступні на цьому пристрої знімки попередніх версій.',
+  ].join('\n'));
+  return zip;
+}
 
+export async function exportBookToBackupZip(book: Book): Promise<void> {
+  const zip = await makeBookArchive(book);
   const blob = await zip.generateAsync({
-    type: 'blob',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 9 },
+    type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 4 },
   });
-
   const safeTitle = (book.title || 'book').replace(/[^\p{L}\p{N}_-]+/gu, '_');
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${safeTitle}_backup.zip`;
+  a.download = `${safeTitle}_backup_${new Date().toISOString().replace(/[:.]/g, "-")}.zip`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 /**
@@ -108,10 +148,17 @@ function isPlausibleBook(value: unknown): value is Book {
   if (!value || typeof value !== 'object') return false;
   const b = value as Record<string, unknown>;
   return (
-    typeof b.id === 'string' &&
+    typeof b.id === 'string' && b.id.trim().length > 0 &&
     typeof b.title === 'string' &&
     typeof b.author === 'string' &&
-    Array.isArray(b.chapters) &&
+    Array.isArray(b.chapters) && b.chapters.every(c =>
+      c && typeof c.id === 'string' && Array.isArray(c.sections) &&
+      c.sections.every((s: any) => s && typeof s.id === 'string' && typeof s.content === 'string' &&
+        (s.contentEn == null || typeof s.contentEn === 'string'))) &&
+    (b.storyLocations == null || Array.isArray(b.storyLocations)) &&
+    (b.versionHistory == null || (Array.isArray(b.versionHistory) &&
+      b.versionHistory.every(v => v && typeof v.id === 'string' &&
+        (v.snapshotData == null || typeof v.snapshotData === 'object')))) &&
     Array.isArray(b.characters) &&
     typeof b.layoutConfig === 'object' && b.layoutConfig !== null &&
     typeof b.coverConfig === 'object' && b.coverConfig !== null &&
@@ -184,7 +231,7 @@ export async function readBookBackupZip(file: File): Promise<ReadBookBackupResul
     );
   }
 
-  if (!isPlausibleBook(parsed)) {
+  if (!isPlausibleBook(parsed) || parsed.accessRestricted || (manifest?.bookId && manifest.bookId !== parsed.id)) {
     throw new BookBackupError(
       'invalid_schema',
       'Вміст book.json не відповідає структурі книги Fusion Lab Studio (відсутні обов’язкові поля).'

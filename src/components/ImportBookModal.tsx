@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { Book, UserRole } from '../types';
 import { canAccessTab, hasPermission } from '../utils/rbac';
-import { readBookBackupZip, BookBackupManifest } from '../utils/bookBackup';
+import { bookInventory, readBookBackupZip, BookBackupManifest } from '../utils/bookBackup';
 import {importEngineeringDocument} from '../utils/importEngineeringDocument';
 import {readStagedEngineering,clearStagedEngineering} from '../utils/engineeringHandoff';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -21,7 +21,7 @@ interface ImportBookModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentRole: UserRole;
-  onImportBook: (book: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor') => void;
+  onImportBook: (book: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor') => void | Promise<boolean>;
 }
 
 type Stage = 'pick' | 'loading' | 'preview' | 'error';
@@ -32,7 +32,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
   currentRole,
   onImportBook,
 }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [stage, setStage] = useState<Stage>('pick');
   const [fileName, setFileName] = useState<string>('');
@@ -105,10 +105,19 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
     if (file) handleFileSelected(file);
   };
 
-  const handleConfirm = () => {
-    if (!pendingBook || !allowed) return;
+  const counts = pendingBook && !isDrawingImport ? bookInventory(pendingBook) : null;
+  const handleConfirm = async () => {
+    if (!pendingBook || !allowed || stage !== 'preview') return;
+    setStage('loading');
+    try {
+      if (await onImportBook(pendingBook, manifest, engineeringTarget) === false) throw new Error();
+    } catch {
+      setErrorMessage(lang === 'en' ? 'Unable to save the book. Check device storage.'
+        : 'Не вдалося зберегти книгу. Перевірте вільне місце на пристрої.');
+      setStage('error');
+      return;
+    }
     if(stagedId.current){void clearStagedEngineering(stagedId.current).catch(()=>{});const url=new URL(window.location.href);url.searchParams.delete('engineering');url.searchParams.delete('engineeringTarget');window.history.replaceState({},'',url.toString());stagedId.current=null;}
-    onImportBook(pendingBook, manifest, engineeringTarget);
     reset();
     onClose();
   };
@@ -116,7 +125,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
       <div
-        className="relative w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-100 font-sans"
+        className="relative w-full max-h-[95dvh] max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-100 font-sans"
         role="dialog"
         aria-modal="true"
       >
@@ -132,7 +141,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
             </div>
           </div>
           <button
-            onClick={handleClose}
+            onClick={handleClose} disabled={stage === 'loading'}
             className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -222,6 +231,20 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
                     <span className="text-slate-500">{t('importBookModal.chaptersLabel')}: </span>
                     <span className="text-slate-200">{pendingBook.chapters.length}</span>
                   </div>
+                  {counts && <>
+                    <div>{lang === 'en' ? 'Sections with text' : 'Розділи з текстом'} · {counts.textSections}</div>
+                    <div>{lang === 'en' ? 'Characters' : 'Персонажі'} · {counts.characters}</div>
+                    <div>{lang === 'en' ? 'Scenes' : 'Сцени'} · {counts.scenes}</div>
+                    <div>{lang === 'en' ? 'Locations' : 'Локації'} · {counts.locations}</div>
+                    <div>{lang === 'en' ? 'Scene settings' : 'Обстановки сцен'} · {counts.settings}</div>
+                    <div>{lang === 'en' ? 'World' : 'Світ'} · {counts.world ? 1 : 0}</div>
+                    <div className="col-span-2">{lang === 'en' ? 'Version snapshots included' : 'Знімки версій у ZIP'} · {counts.snapshots} / {counts.versions}</div>
+                    {!counts.textSections && counts.scenes > 0 && (
+                      <p className="col-span-2 text-amber-300">{lang === 'en'
+                        ? 'The manuscript is empty. Scene descriptions are stored separately.'
+                        : 'Рукопис порожній. Описи сцен збережені окремо.'}</p>
+                    )}
+                  </>}
                   {manifest?.wordCount != null && (
                     <div>
                       <span className="text-slate-500">{t('importBookModal.wordsLabel')}: </span>
@@ -250,7 +273,7 @@ export const ImportBookModal: React.FC<ImportBookModalProps> = ({
                   : t('importBookModal.overwriteWarning')}</span>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2">
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
                   onClick={reset}

@@ -46,6 +46,9 @@ interface DashboardViewProps {
   /** Створити порожню книгу «з нульової планки» й одразу відкрити редактор. */
   onCreateBlankBook: () => void;
   /** Відкрити книгу, знайдену локально або отриману з сервера без перезапису. */
+  backupActions?: React.ReactNode;
+  onBackupBook?: (id: string) => Promise<void>;
+  backupBusy?: boolean;
   onOpenExistingBook: (book: Book, serverRevision?: number) => Promise<void>;
   /** Видалити книгу за id (власник обробляє перемикання активної книги). */
   onDeleteBook: (id: string, options?: { cloud?: boolean }) => void | Promise<void>;
@@ -95,6 +98,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateToTab,
   onOpenCreateWizard,
   onCreateBlankBook,
+  backupActions, onBackupBook, backupBusy,
   onOpenExistingBook,
   onDeleteBook,
   onOpenExpressInstruction,
@@ -103,7 +107,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenPrivateCourse,
   onOpenPrivateInstruction,
 }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   // «Мої роботи»: інструкції, курси й чернетки з телефона поряд із книгами.
   const myWorks = useMyWorks(authUser?.id);
@@ -661,6 +665,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">{t('dashboard.myBooksHeading')}</h3>
           </div>
 
+          {backupActions && (
+            <div className="mb-3">
+              <div className="text-sm mb-2 break-words">{book.title}</div>
+              {backupActions}
+            </div>
+          )}
           {/* Велика кнопка створення нової книги */}
           <button
             onClick={() => setCreateChooserOpen(true)}
@@ -700,6 +710,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <ArrowRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                     )}
                   </button>
+                  {onBackupBook && b.id !== book.id && (
+                    <button type="button" disabled={backupBusy}
+                      onClick={() => void onBackupBook(b.id)}
+                      className="min-h-11 min-w-11 rounded-md text-xs font-bold border border-current disabled:opacity-50"
+                      aria-label={`${lang === 'en' ? 'Save ZIP' : 'Зберегти ZIP'} · ${b.title}`}>
+                      ZIP
+                    </button>
+                  )}
                   <button
                     onClick={() => setBookToDelete(b)}
                     data-delete-book={b.id}

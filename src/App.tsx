@@ -228,6 +228,7 @@ function StudioApp() {
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
   const [isCreateBookModalOpen, setIsCreateBookModalOpen] = useState<boolean>(false);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [isImportBookModalOpen, setIsImportBookModalOpen] = useState<boolean>(false);
   const [isImportWizardModalOpen, setIsImportWizardModalOpen] = useState<boolean>(false);
   const [isCollabDrawerOpen, setIsCollabDrawerOpen] = useState<boolean>(false);
@@ -1436,7 +1437,7 @@ function StudioApp() {
   const handleRestoreSnapshot = async (snapshot: BookVersionSnapshot) => {
     // Зліпок лежить в окремому сховищі; для старих записів лишається
     // підтримка вбудованого snapshotData.
-    const payload = snapshot.snapshotData || (await loadSnapshotData(snapshot.id));
+    const payload = snapshot.snapshotData || (await loadSnapshotData(snapshot.id, book.id));
 
     if (!payload) {
       setStorageError(
@@ -1562,12 +1563,26 @@ function StudioApp() {
   // доступно ролям з дозволом canImportBook (admin/writer/translator/
   // designer/publisher; читач і гість — ні, кнопка й модалка для них не
   // рендеряться, а ImportBookModal додатково перевіряє дозвіл сама).
-  const handleImportBook = (importedBook: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor') => {
+  const handleImportBook = async (source: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor') => {
+    if (!hasPermission(currentRole, 'canImportBook') || source.accessRestricted) return false;
+    if (hasUnsavedChanges && !(await persistBook(book))) return false;
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    const importedBook = stampBookRevision(source);
+    // Store restored versions separately, using fresh keys so a ZIP cannot replace another project's snapshots.
+    if (source.versionHistory?.length) {
+      importedBook.versionHistory = await Promise.all(source.versionHistory.map(async version => {
+        const { snapshotData, ...metadata } = version;
+        if (!snapshotData) return metadata;
+        const id = crypto.randomUUID();
+        await saveSnapshotData(id, source.id, snapshotData);
+        return { ...metadata, id, bookId: source.id };
+      }));
+    }
+    if (!(await persistBook(importedBook))) return false;
     setBook(importedBook);
     const firstChapter = importedBook.chapters[0];
     setActiveChapterId(firstChapter?.id || '');
     setActiveSectionId(firstChapter?.sections[0]?.id || '');
-    persistBook(importedBook);
     // Т6.3: «Імпортувати проєкт» — точка запуску опитувальника ролі (§3).
     if (!importedBook.engineeringDocument && target !== 'pdf-editor') launchOnboarding({ source: 'import_project', projectId: importedBook.id, projectType: 'book', projectTitle: importedBook.title });
 
@@ -1589,6 +1604,7 @@ function StudioApp() {
     } else {
       setCurrentTab(importedBook.chapters.length > 0 ? 'editor' : 'start');
     }
+    return true;
   };
 
   /**
@@ -1780,12 +1796,23 @@ function StudioApp() {
 
   // Зберегти повну резервну копію поточної книги (ZIP) — пара до
   // handleImportBook, та сама роль-перевірка canImportBook.
-  const handleExportBackup = async () => {
+  const backupAllowed = hasPermission(currentRole, 'canImportBook') && !book.accessRestricted;
+  const handleExportBackup = async (id: string = book.id) => {
+    if (!backupAllowed || backupBusy) return;
+    setBackupBusy(true);
     try {
-      await exportBookToBackupZip(book);
+      const selected = id === book.id ? book : await loadBook(id);
+      if (!selected || selected.id !== id || selected.accessRestricted) throw new Error('Книга недоступна');
+      const copy = { ...selected };
+      if (selected.versionHistory?.length) {
+        copy.versionHistory = await Promise.all(selected.versionHistory.map(async version => ({
+          ...version, snapshotData: version.snapshotData ?? await loadSnapshotData(version.id, selected.id),
+        })));
+      }
+      await exportBookToBackupZip(copy);
       addLogEntry(
         'Експорт резервної копії',
-        `Створено повну резервну копію книги «${book.title}» [ID: ${book.id}, ${book.version}] у форматі ZIP (book.json).`,
+        `Створено повну резервну копію книги «${copy.title}» [ID: ${copy.id}, ${copy.version}] у форматі ZIP (book.json).`,
         'export'
       );
       setSaveToast('Резервну копію книги збережено (ZIP)!');
@@ -1794,8 +1821,25 @@ function StudioApp() {
       console.error('[bookBackup] Не вдалося створити резервну копію', err);
       setSaveToast('Не вдалося створити резервну копію книги.');
       setTimeout(() => setSaveToast(null), 3500);
+    } finally {
+      setBackupBusy(false);
     }
   };
+
+  const backupActions = backupAllowed ? (
+    <div data-book-backup className="flex flex-wrap gap-1.5 items-center text-xs font-semibold">
+      <button type="button" disabled={backupBusy} onClick={() => void handleExportBackup()}
+        className="min-h-11 px-3 rounded-lg border border-current hover:underline disabled:opacity-50"
+        title={lang === 'en' ? 'Save a complete book backup' : 'Зберегти повну резервну копію книги'}>
+        {backupBusy ? 'ZIP…' : lang === 'en' ? 'Save ZIP' : 'Зберегти ZIP'}
+      </button>
+      <button type="button" disabled={backupBusy} onClick={() => setIsImportBookModalOpen(true)}
+        className="min-h-11 px-3 rounded-lg border border-current hover:underline disabled:opacity-50"
+        title={lang === 'en' ? 'Open a previously saved book' : 'Відкрити раніше збережену книгу з усіма блоками'}>
+        {lang === 'en' ? 'Open ZIP' : 'Відкрити з ZIP'}
+      </button>
+    </div>
+  ) : null;
 
   // Онбординг-візард («Перенесення книги з іншого сервісу») зі стартової
   // сторінки: письменник, який уже писав книгу деінде, приносить сирий
@@ -2487,7 +2531,7 @@ function StudioApp() {
             onOpenVersionModal={() => setIsVersionModalOpen(true)}
             onOpenCreateBookModal={() => setIsCreateBookModalOpen(true)}
             onOpenImportBookModal={() => setIsImportBookModalOpen(true)}
-            onExportBackup={handleExportBackup}
+            onExportBackup={backupAllowed ? () => void handleExportBackup() : undefined}
             onNavigateToTab={handleSelectTab}
             onOpenImportWizardModal={() => setIsImportWizardModalOpen(true)}
           />
@@ -2497,6 +2541,7 @@ function StudioApp() {
           <div className={book.engineeringDocument?'flex-1 min-h-0 min-w-0 overflow-y-auto':'contents'}>
           <div className={book.engineeringDocument?'flex flex-col min-w-0 shrink-0':'contents'}>
           <EditorView
+            backupActions={backupActions}
             book={book}
             grabfusionCharacterId={book.id === routedBookId ? grabfusionCharacterId : undefined}
             onUpdateBook={handleUpdateBook}
@@ -2534,6 +2579,9 @@ function StudioApp() {
 
         {currentTab === 'dashboard' && (
           <DashboardView
+            backupActions={backupActions}
+            onBackupBook={backupAllowed ? handleExportBackup : undefined}
+            backupBusy={backupBusy}
             book={book}
             authUser={auth.user}
             totalWords={totalWords}

@@ -237,6 +237,7 @@ interface EditorViewProps {
   activeChapterId: string;
   activeSectionId: string;
   onSelectSection: (chapterId: string, sectionId: string) => void;
+  backupActions?: React.ReactNode;
   onSaveBook?: () => void;
   currentRole?: UserRole;
   authUserId?: string | null;
@@ -375,6 +376,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   activeChapterId,
   activeSectionId,
   onSelectSection,
+  backupActions,
   onSaveBook,
   currentRole = 'admin',
   authUserId = null,
@@ -4926,6 +4928,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       <>
         {/* Документ: зміст книги, назва розділу, перемикач розділів, роль */}
         <div className={groupClass}>
+          {backupActions}
           <button
             onClick={() => setShowLeftTree(!showLeftTree)}
             data-tour="editor__1"
