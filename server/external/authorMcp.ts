@@ -115,7 +115,10 @@ export function registerAuthorMcp(app: Express, hooks: Hooks = {}) {
   // Session only. A connector cannot create another key, read a book, or publish.
   const session: RequestHandler = (req, res, next) => {
     if (req.get('X-Studio-MCP') !== '1' || req.get('sec-fetch-site') === 'cross-site') {
-      res.status(403).end();
+      res.set('Cache-Control', 'no-store').status(403).json({
+        kind: 'mcp_request_rejected',
+        error: 'Відкрийте Studio безпосередньо в браузері й повторіть вхід.',
+      });
       return;
     }
     next();
@@ -125,10 +128,14 @@ export function registerAuthorMcp(app: Express, hooks: Hooks = {}) {
     requireAuth,
     session,
     guarded(async (req, res) => {
-      const keys = (await listTokens(req.principal!.id!))
-        .filter((k) => k.scope === SCOPE && !k.revokedAt)
-        .map(publicToken);
-      res.json({ keys, tools: (await allowed(req)).map((t) => t.name) });
+      const active = (await listTokens(req.principal!.id!)).filter((k) => !k.revokedAt);
+      const keys = active.filter((k) => k.scope === SCOPE).map(publicToken);
+      res.json({
+        keys,
+        tools: (await allowed(req)).map((t) => t.name),
+        activeCount: active.length,
+        limit: EXTERNAL_LIMITS.maxActiveTokens,
+      });
     }),
   );
   app.post(
@@ -138,10 +145,14 @@ export function registerAuthorMcp(app: Express, hooks: Hooks = {}) {
     guarded(async (req, res) => {
       if (!(await allowed(req)).length)
         return res.status(403).json({ error: 'Потрібні права автора або викладача.' });
-      if (!getDb()) return res.status(503).end();
+      if (!getDb())
+        return res.status(503).json({
+          kind: 'storage_unavailable',
+          error: 'Сховище ключів тимчасово недоступне. Спробуйте пізніше.',
+        });
       const userId = req.principal!.id!;
       if ((await listTokens(userId)).filter((k) => !k.revokedAt).length >= EXTERNAL_LIMITS.maxActiveTokens)
-        return res.status(409).json({ error: 'Спочатку відкличте невикористаний ключ застосунку.' });
+        return res.status(409).json({ kind: 'key_limit', error: 'Досягнуто ліміту ключів застосунків.' });
       const { token, record } = await createToken({ userId, name: 'Fusion Lab · MCP', scope: SCOPE });
       res.status(201).json({ token, record: publicToken(record) });
     }),

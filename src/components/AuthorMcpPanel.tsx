@@ -1,55 +1,75 @@
 import React, { useState } from 'react';
 import { AuthorMcpChecks, type CheckProps } from './AuthorMcpChecks';
 import { API_BASE, apiPath } from '../utils/basePath';
+import { requestKeys, type Key } from '../utils/authorMcpKeys';
 
-type Key = { id: string; prefix: string; createdAt: string };
 const names: Record<string, string> = {
   create_book: 'Книги',
   create_instruction: 'Інструкції',
   create_course: 'Курси',
 };
-const path = '/api/author-mcp/keys';
-async function request(method: string, suffix = '') {
-  const r = await fetch(apiPath(path + suffix), {
-    method,
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { 'X-Studio-MCP': '1' },
-  });
-  if (r.status === 204) return;
-  const data = await r.json().catch(() => null);
-  if (!r.ok || !data) throw new Error(data?.error || 'Не вдалося зв’язатися зі Studio. Оновіть сторінку.');
-  return data;
-}
 export function AuthorMcpPanel(props: CheckProps) {
   const [checking, setChecking] = useState(false);
   const [keys, setKeys] = useState<Key[]>([]);
   const [tools, setTools] = useState<string[]>([]);
+  const [usage, setUsage] = useState<{ count: number; limit: number }>();
   const [secret, setSecret] = useState('');
+  const [ready, setReady] = useState(false);
+  const full = usage && usage.count >= usage.limit;
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const endpoint = window.location.origin + apiPath('/api/external/v1/mcp');
-  async function act(method: string, key?: Key) {
+  async function refresh() {
+    const data = await requestKeys('GET');
+    setKeys(data.keys);
+    setTools(data.tools);
+    setUsage(data.limit ? { count: data.activeCount, limit: data.limit } : undefined);
+    setReady(true);
+    return data.keys;
+  }
+  async function act(method: 'GET' | 'POST' | 'DELETE', key?: Key) {
+    if (busy || checking) return;
     setBusy(true);
     setMessage('');
-    setSecret('');
     try {
-      const data = await request(method, key ? '/' + encodeURIComponent(key.id) : '');
       if (method === 'GET') {
-        setKeys(data.keys);
-        setTools(data.tools);
-      }
-      if (method === 'POST') {
+        await refresh();
+      } else if (method === 'POST') {
+        const data = await requestKeys('POST');
         setKeys((prev) => [data.record, ...prev]);
         setSecret(data.token);
-      }
-      if (method === 'DELETE') {
-        setKeys((prev) => prev.filter((k) => k.id !== key?.id));
+        setUsage((u) => u && { ...u, count: u.count + 1 });
+      } else if (key) {
+        await requestKeys('DELETE', key.id);
+        setKeys((prev) => prev.filter((k) => k.id !== key.id));
+        setUsage((u) => u && { ...u, count: u.count - 1 });
         setMessage('Ключ відкликано.');
       }
     } catch (e) {
-      setMessage((e as Error).message);
+      let detail = (e as Error).message;
+      // A proxy may lose the one-time response after the insert. Never retry POST automatically.
+      if (method === 'POST') {
+        try {
+          const current = await refresh();
+          const added = current.filter((k) => !keys.some((old) => old.id === k.id));
+          if (added.length) {
+            detail +=
+              ' У списку з’явилися нові ключі (' +
+              added.map((k) => k.prefix + '…').join(', ') +
+              '). Повний ключ повторно не показується. Відкликайте лише ті ключі, які точно не використовуєте.';
+          } else {
+            detail += ' Нових ключів у списку поки немає.';
+          }
+        } catch {
+          setReady(false);
+          detail += ' Не вдалося перевірити результат. Оновіть список перед наступною спробою.';
+        }
+      } else if (method === 'GET') {
+        setReady(false);
+        setTools([]);
+      }
+      setMessage(detail);
     } finally {
       setBusy(false);
     }
@@ -75,7 +95,13 @@ export function AuthorMcpPanel(props: CheckProps) {
           setOpen(!open);
           setSecret('');
           setMessage('');
-          if (!open) void act('GET');
+          if (!open) {
+            setReady(false);
+            setKeys([]);
+            setTools([]);
+            setUsage(undefined);
+            void act('GET');
+          }
         }}
       >
         {open ? '−' : '+'} Підключити ШІ через MCP
@@ -91,7 +117,9 @@ export function AuthorMcpPanel(props: CheckProps) {
               ? tools.map((t) => names[t]).join(' · ')
               : busy
                 ? 'Перевіряємо права…'
-                : 'Для створення потрібні права автора або викладача.'}
+                : !ready
+                  ? 'Права доступу поки не перевірено.'
+                  : 'Для створення потрібні права автора або викладача.'}
           </p>
           <label className="block">
             1. У клієнті виберіть Streamable HTTP і вставте цю адресу.
@@ -112,11 +140,30 @@ export function AuthorMcpPanel(props: CheckProps) {
           <button
             className={btn}
             type="button"
-            disabled={busy || checking || !tools.length || !!secret}
+            disabled={busy || checking || !ready || full || !tools.length || !!secret}
             onClick={() => void act('POST')}
           >
             Створити ключ MCP
+          </button>{' '}
+          <button
+            type="button"
+            className={btn}
+            disabled={busy || checking || !!secret}
+            onClick={() => void act('GET')}
+          >
+            Оновити список ключів
           </button>
+          {usage && (
+            <p>
+              Активні ключі всіх застосунків — {usage.count} із {usage.limit}. З них MCP — {keys.length}.
+            </p>
+          )}
+          {full && (
+            <p>
+              Ліміт вичерпано. Щоб звільнити місце, відкличте лише невикористаний ключ у списку нижче або в
+              налаштуваннях відповідного застосунку.
+            </p>
+          )}
           {secret && (
             <div className="space-y-2">
               <label className="block">
@@ -166,7 +213,7 @@ export function AuthorMcpPanel(props: CheckProps) {
               </span>
               <button
                 type="button"
-                disabled={busy || checking}
+                disabled={busy || checking || !!secret || !ready}
                 className={btn}
                 onClick={() => void act('DELETE', k)}
               >

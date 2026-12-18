@@ -1,3 +1,4 @@
+import { requestKeys } from '../src/utils/authorMcpKeys';
 import { runMcpCheck, sampleKeys, samples } from '../src/utils/authorMcpCheck';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -364,6 +365,41 @@ try {
     console.log(
       'PASS dashboard MCP handshake, account binding, three verified drafts, retry and role checks',
     );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const blocked = await fetch(keys, { method: 'POST', headers: { cookie: 'nova_session=s-admin' } });
+  assert.equal(blocked.status, 403);
+  assert.equal((await blocked.json()).kind, 'mcp_request_rejected');
+  const snapshot = async () => (await fetch(keys, { headers: session('admin') })).json();
+  const initial = await snapshot();
+  assert.equal(initial.keys.length, 1);
+  assert.ok(initial.activeCount > initial.keys.length);
+  try {
+    globalThis.fetch = (input, init) =>
+      !String(input).startsWith('/')
+        ? realFetch(input, init)
+        : realFetch(root + input, { ...init, headers: { ...init?.headers, cookie: 'nova_session=s-admin' } });
+    const second = await requestKeys('POST');
+    assert.ok(second.token !== token);
+    assert.equal((await rpc(second.token, 'ping')).status, 200);
+    assert.equal((await rpc(token, 'ping')).status, 200);
+    const current = await requestKeys('GET');
+    assert.equal(current.keys.length, 2);
+    assert.equal(current.activeCount, initial.activeCount + 1);
+    assert.ok(!JSON.stringify(current).includes(second.token));
+    for (let i = current.activeCount; i < current.limit; ++i) await mint('admin');
+    await assert.rejects(requestKeys('POST'), /ліміту.*HTTP 409/);
+    assert.equal((await requestKeys('GET')).activeCount, current.limit);
+    await requestKeys('DELETE', second.record.id);
+    assert.equal((await rpc(second.token, 'ping')).status, 401);
+    await requestKeys('POST');
+    assert.equal((await rpc(token, 'ping')).status, 200);
+    for (const status of [200, 201, 204, 401, 403, 429, 502, 503]) {
+      globalThis.fetch = async () => new Response(status === 200 ? '<html>proxy</html>' : null, { status });
+      await assert.rejects(requestKeys('POST'), new RegExp('HTTP ' + status));
+    }
+    console.log('PASS repeated issuance, original key, shared quota, recovery, empty responses');
   } finally {
     globalThis.fetch = realFetch;
   }
