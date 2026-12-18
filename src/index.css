@@ -2320,7 +2320,7 @@ html[data-header-collapsed='true'] {
 .nova-char-panel [data-world-setting-panel] summary { padding-block: 10px; }
 .nova-char-panel [data-world-setting-panel] [data-world-tab] { font-size: .875rem; }
 [data-theme="light"] .nova-char-panel :is([data-world-tab][aria-pressed="true"], .nova-panel-field button) {
-  color: #065f46;
+  color: var(--fl-accent, #065f46);
 }
 [data-theme="light"] .nova-char-panel [data-world-setting-panel] p.text-slate-400 { color: #475569; }
 .nova-char-panel [data-world-setting-panel] p {

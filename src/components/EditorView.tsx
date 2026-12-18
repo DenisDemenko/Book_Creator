@@ -5919,11 +5919,12 @@ export const EditorView: React.FC<EditorViewProps> = ({
           
           {/* Шапка: вкладки (прокручуються) і, поза прокруткою, стрілка «Згорнути» — інакше на вузькій панелі
               вона поїхала б за правий край разом із вкладками. */}
-          <div data-tour="editor__5" className="flex items-center border-b border-slate-800 bg-slate-950/80 shrink-0">
-          <div className="flex min-w-0 flex-1 p-2 gap-1 overflow-x-auto no-scrollbar">
+          <div data-tour="editor__5" className="flex flex-col border-b border-slate-800 bg-slate-950/80 shrink-0">
+          <div className="flex min-w-0 p-2 gap-1 overflow-x-auto no-scrollbar">
             <button
               onClick={() => setRightPanelTab('scene')}
               data-right-tab="scene"
+              aria-pressed={rightPanelTab === 'scene'}
               className={`flex-1 py-3 px-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                 rightPanelTab === 'scene'
                   ? '[background-color:var(--sun-acc-20)] [color:var(--sun-soft)] border [border-color:var(--sun-acc-40)]'
@@ -5961,6 +5962,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
               }`}
               title={t('editor.rootTabWorkTextTitle')}
               data-right-tab="workText"
+              aria-pressed={rightPanelTab === 'workText'}
             >
               <FileText className="w-3.5 h-3.5 [color:var(--sun-acc)]" />
               <span>{t('editor.rootTabWorkText')}</span>
@@ -5978,6 +5980,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
               }`}
               title={t('editor.rootTabWorkAiTitle')}
               data-right-tab="workAi"
+              aria-pressed={rightPanelTab === 'workAi'}
             >
               <Sparkles className="w-3.5 h-3.5 [color:var(--sun-acc)]" />
               <span>{t('editor.rootTabWorkAi')}</span>
@@ -5993,6 +5996,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
               title={t('coreEntities.rootTabTitle')}
               data-tour="editor__entities"
               data-right-tab="entities"
+              aria-pressed={rightPanelTab === 'entities'}
             >
               <Boxes className="w-3.5 h-3.5 [color:var(--sun-acc)]" />
               <span>{t('coreEntities.rootTab')}</span>
@@ -6000,14 +6004,16 @@ export const EditorView: React.FC<EditorViewProps> = ({
 
           </div>
             <button
+              type="button"
               onClick={() => setShowRightPanel(false)}
               data-right-panel-collapse
-              className="mr-2 shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="order-first flex w-full min-h-12 shrink-0 touch-manipulation items-center gap-2 px-4 text-sm font-semibold border-b border-slate-800 [color:var(--sun-acc)] [background-color:var(--sun-acc-10)] hover:[background-color:var(--sun-acc-20)]"
               title={t('editor.rightPanelCollapse')}
               aria-label={t('editor.rightPanelCollapse')}
               aria-expanded={true}
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="size-6" aria-hidden="true" />
+              <span>{t('editor.rightPanelCollapse')}</span>
             </button>
           </div>
 
@@ -7074,12 +7080,12 @@ export const EditorView: React.FC<EditorViewProps> = ({
           data-right-panel-expand
           data-tour="editor__5"
           style={sunVars as React.CSSProperties}
-          className="absolute right-0 top-1/2 z-30 flex h-16 w-4 md:h-24 md:w-6 -translate-y-1/2 items-center justify-center rounded-l-xl border border-r-0 border-slate-800 bg-slate-950/90 backdrop-blur-xl [color:var(--sun-acc)] shadow-lg transition-colors hover:[background-color:var(--sun-acc-20)] hover:[color:var(--sun-soft)]"
+          className="absolute right-0 top-1/2 z-30 flex h-24 w-12 touch-manipulation -translate-y-1/2 items-center justify-center rounded-l-xl border border-r-0 border-slate-800 bg-slate-950/90 backdrop-blur-xl [color:var(--sun-acc)] shadow-lg transition-colors hover:[background-color:var(--sun-acc-20)] hover:[color:var(--sun-soft)]"
           title={t('editor.rightPanelExpand')}
           aria-label={t('editor.rightPanelExpand')}
           aria-expanded={false}
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="size-7" aria-hidden="true" />
         </button>
       )}
 

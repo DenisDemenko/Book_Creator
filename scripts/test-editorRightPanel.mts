@@ -48,6 +48,16 @@ console.log('\nСтрілки:');
   t('підписана й каже стан', collapse.includes("t('editor.rightPanelCollapse')") && collapse.includes('aria-expanded={true}'));
   t('видима на всіх екранах (не `lg:hidden`)', !collapse.includes('lg:hidden'));
 
+  t('розгортання має область дотику 48 × 96', expand.includes('h-24 w-12'));
+  t('згортання займає весь рядок над вкладками й має видимий підпис',
+    collapse.includes('order-first') && collapse.includes('w-full min-h-12') &&
+    collapse.includes("<span>{t('editor.rightPanelCollapse')}</span>"));
+  t('усі вкладки оголошують стан вибору', (src.match(/aria-pressed=\{rightPanelTab === /g) || []).length === 5);
+  const accents = read('../src/utils/sunAccent.ts');
+  const css = read('../src/index.css');
+  t('денна палітра успадковується з документа', /theme === 'light' \? \{\}/.test(accents));
+  t('дії світу та читання використовують акцент палітри', css.includes('color: var(--fl-accent, #065f46)'));
+
   // Кнопка стоїть ПОЗА прокручуваним рядком вкладок, інакше на вузькій панелі її видно лише прокруткою.
   const header = src.slice(src.indexOf('Шапка: вкладки (прокручуються)'), collapseAt);
   t('стрілка згортання — поза рядком вкладок, що прокручується', header.includes('overflow-x-auto no-scrollbar">') && header.lastIndexOf('</div>') > header.indexOf('overflow-x-auto'));

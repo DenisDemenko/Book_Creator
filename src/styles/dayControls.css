@@ -94,8 +94,13 @@ html[data-theme=light][data-day-palette] :is([data-app-header],[data-mobile-more
   --sun-acc-40:color-mix(in srgb,var(--fl-accent) 40%,transparent)!important;
   --sun-acc-70:color-mix(in srgb,var(--fl-accent) 70%,transparent)!important;
   --sun-acc-80:color-mix(in srgb,var(--fl-accent) 80%,transparent)!important;
+  --sun-acc-90:color-mix(in srgb,var(--fl-accent) 90%,transparent)!important;
 }
 html[data-theme=light][data-day-palette] {
+  & .app-shell-root {
+    --studio-surface-base:var(--fl-paper);
+    --studio-nav-base:var(--fl-bg);
+  }
   & :is(body,.studio-backdrop,.app-shell-root) {background-color:var(--fl-bg)}
   & .studio-backdrop__scrim {background:color-mix(in srgb,var(--fl-bg) 60%,transparent)}
   & :is(.glass-panel,.glass-pill,.badge-glass,[data-block-bg-row],[data-mobile-more-panel]) {
@@ -112,5 +117,39 @@ html[data-theme=light][data-day-palette] {
   }
   & [data-template-copy-btn]:not(:disabled) {
     color:white!important; background:var(--fl-accent)!important;
+  }
+}
+
+/* Keep the manuscript and the author's text colours independent of the controls. */
+html[data-theme=light][data-day-palette] {
+  & .editor-shell-glass, & .nova-char-panel {
+    background-color:var(--fl-bg) !important;
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+  }
+  & .nova-char-panel :is([data-tour="editor__5"],[data-scene-text-panel],[data-world-setting-panel]) {
+    background:var(--fl-paper);
+    border-color:var(--fl-line);
+    box-shadow:none;
+  }
+  & .nova-char-panel :is([data-right-tab],[data-world-tab]) {
+    color:var(--fl-accent);
+    box-shadow:none;
+  }
+  & :is([data-right-panel-collapse],[data-right-panel-expand],
+         [data-right-tab][aria-pressed=true],[data-world-tab][aria-pressed=true],
+         [data-book-atlas] button[aria-pressed=true]) {
+    color:var(--fl-accent);
+    border-color:var(--fl-accent);
+    background:var(--fl-tint);
+    box-shadow:none;
+  }
+  & :is([data-right-panel-expand],[data-right-panel-collapse]):is(:hover,:active) {
+    background:color-mix(in srgb,var(--fl-accent) 12%,var(--fl-tint));
+  }
+  & .nova-char-panel .nova-panel-field textarea {
+    background:color-mix(in srgb,var(--fl-tint) 32%,var(--fl-paper));
+    border-color:var(--fl-line);
+    box-shadow:none;
   }
 }
