@@ -517,7 +517,7 @@ CREATE INDEX IF NOT EXISTS idx_market_reports_topic ON market_reports(topic_key,
 -- Публікація теж ішла з браузера: клієнт надсилав весь обʼєкт книги в тілі
 -- запиту, тобто сервер ніколи не мав власної копії того, що продає.
 --
--- Тут лежить ДЖЕРЕЛО книги — той самий JSON, що й у браузері, без будь-якого
+-- Тут лежить ДЖЕРЕЛО книги — JSON чи маніфест блоків FLB1, без будь-якого
 -- рендера. Зверстані файли (PDF, KDP, уривок, обкладинка) — не тут, а
 -- файлами в DATA_DIR/books/<id>/: у базі їм робити нічого, вони великі й
 -- перезбираються.
@@ -531,12 +531,22 @@ CREATE TABLE IF NOT EXISTS books (
   owner_id    TEXT,                       -- автор; NULL для книг, збережених до входу
   title       TEXT NOT NULL DEFAULT '',   -- дубль із payload, щоб перелік не читав увесь JSON
   revision    INTEGER NOT NULL DEFAULT 1, -- зростає на кожен прийнятий запис
-  payload     TEXT NOT NULL,              -- JSON книги як є, без рендера
+  payload     TEXT NOT NULL,              -- JSON або FLB1, див. bookPayload.ts
   size_bytes  INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_books_owner ON books(owner_id, updated_at DESC);
+
+-- Blocks are private to a single book. No filesystem sidecars, so SQLite
+-- backups include every referenced byte. The first save inserts parts first.
+CREATE TABLE IF NOT EXISTS book_payload_parts (
+  book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  digest TEXT NOT NULL,
+  codec TEXT NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY(book_id, digest)
+);
 
 -- Accepted source revisions for comparison and explicit restore (T3.1).
 CREATE TABLE IF NOT EXISTS book_revisions (

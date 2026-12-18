@@ -8,7 +8,7 @@
  * повторна публікація без того самого браузера була неможлива.
  *
  * ДВА СХОВИЩА, І ЦЕ НАВМИСНО.
- *   • ДЖЕРЕЛО (`books`) — той самий JSON, що й у браузері, без жодного
+ *   • ДЖЕРЕЛО (`books`) — JSON або перелік блоків цього JSON, без жодного
  *     рендера. Це те, з чого все відновлюється, і воно має бути в базі:
  *     маленьке, транзакційне, з ревізією.
  *   • ЗВЕРСТАНІ ФАЙЛИ (`DATA_DIR/books/<id>/`) — PDF, KDP, уривок,
@@ -21,9 +21,11 @@
  */
 
 import fs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { SECTION_CONTENT_FIELDS } from './core/collaboration/accessView';
 import { getDb, isAvailable, DATA_DIR } from './db';
+import { engineeringPrefix, packBook, unpackBook } from './bookPayload';
 import { drawingMaterialRoot } from './drawingMaterialPath';
 
 export const BOOK_FILES_ROOT = path.join(DATA_DIR, 'books');
@@ -142,20 +144,24 @@ export function __resetBookCacheForTests(): void {
 // ---------------------------------------------------------------------------
 
 function rowToBook(row: any): StoredBook {
+  const payload = unpackBook(getDb()!, row.id, String(row.payload));
   let book: Record<string, unknown> = {};
   try {
-    book = JSON.parse(String(row.payload)) as Record<string, unknown>;
+    book = JSON.parse(payload) as Record<string, unknown>;
   } catch {
     // Пошкоджений JSON — віддаємо порожню книгу, але НЕ кидаємо: інакше
     // один зіпсований рядок робив би недоступним увесь перелік.
     book = {};
   }
+  return { ...bookMetadata(row), book };
+}
+
+function bookMetadata(row: any) {
   return {
     id: String(row.id),
     ownerId: row.owner_id ? String(row.owner_id) : null,
     title: String(row.title || ''),
     revision: Number(row.revision) || 1,
-    book,
     sizeBytes: Number(row.size_bytes) || 0,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -179,9 +185,12 @@ export async function listEngineeringBooks(ownerId:string):Promise<Array<{id:str
   if(useJson())return (await loadJson()).books
     .filter(b=>b.ownerId===ownerId&&b.book.engineeringDocument&&!b.book.privateStore)
     .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,100).map(({id,title})=>({id,title}));
-  return getDb()!.prepare(`SELECT id,title FROM books WHERE owner_id = ? AND json_valid(payload)
-    AND json_type(payload,'$.engineeringDocument.pdfBase64') = 'text'
-    AND coalesce(json_extract(payload,'$.privateStore'),0) = 0 ORDER BY updated_at DESC LIMIT 100`).all(ownerId) as Array<{id:string;title:string}>;
+  return getDb()!.prepare(`SELECT id,title FROM books WHERE owner_id = ?
+    AND CASE WHEN json_valid(payload) THEN
+      json_type(payload,'$.engineeringDocument.pdfBase64') = 'text'
+      AND coalesce(json_extract(payload,'$.privateStore'),0) = 0
+    ELSE substr(payload,1,?) = ? END
+    ORDER BY updated_at DESC LIMIT 100`).all(ownerId,engineeringPrefix.length,engineeringPrefix) as Array<{id:string;title:string}>;
 }
 
 export async function listBooks(ownerId?: string | null): Promise<
@@ -197,12 +206,13 @@ export async function listBooks(ownerId?: string | null): Promise<
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return all.map(strip);
   }
+  const metadata = 'SELECT id,owner_id,title,revision,size_bytes,created_at,updated_at FROM books';
   const rows = ownerId
     ? getDb()!
-        .prepare('SELECT * FROM books WHERE owner_id = ? ORDER BY updated_at DESC')
+        .prepare(metadata + ' WHERE owner_id = ? ORDER BY updated_at DESC')
         .all(ownerId)
-    : getDb()!.prepare('SELECT * FROM books ORDER BY updated_at DESC').all();
-  return (rows as any[]).map((r) => strip(rowToBook(r)));
+    : getDb()!.prepare(metadata + ' ORDER BY updated_at DESC').all();
+  return rows.map(bookMetadata);
 }
 
 /**
@@ -380,19 +390,22 @@ async function saveBookSerial(params: {
   const db = getDb()!;
   db.exec('BEGIN IMMEDIATE');
   try {
+    const packed = packBook(db, id, payload);
     const written = existing
       ? db.prepare(`UPDATE books SET title = ?, revision = ?, payload = ?, size_bytes = ?, updated_at = ?
-          WHERE id = ? AND revision = ?`).run(next.title, next.revision, payload, next.sizeBytes, at, id, existing.revision)
+          WHERE id = ? AND revision = ?`).run(next.title, next.revision, packed, next.sizeBytes, at, id, existing.revision)
       : db.prepare(`INSERT INTO books (id, owner_id, title, revision, payload, size_bytes, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-        .run(id, next.ownerId, title, next.revision, payload, sizeBytes, at, at);
+        .run(id, next.ownerId, title, next.revision, packed, sizeBytes, at, at);
     if (Number((written as { changes: number | bigint }).changes) !== 1) {
       const current = db.prepare('SELECT revision FROM books WHERE id = ?').get(id) as { revision: number } | undefined;
       throw new BookRevisionConflict(current?.revision ?? 0, params.expectedRevision ?? 0);
     }
     const history = db.prepare('INSERT OR IGNORE INTO book_revisions (book_id, revision, payload, saved_at) VALUES (?, ?, ?, ?)');
-    if (existing) history.run(id, existing.revision, JSON.stringify(existing.book), existing.updatedAt);
-    history.run(id, next.revision, payload, at);
+    if (existing && !db.prepare('SELECT 1 FROM book_revisions WHERE book_id=? AND revision=?').get(id,existing.revision)) {
+      history.run(id, existing.revision, packBook(db,id,JSON.stringify(existing.book)), existing.updatedAt);
+    }
+    history.run(id, next.revision, packed, at);
     if (params.mergeKey) db.prepare('INSERT INTO book_merge_receipts (book_id, merge_key, revision) VALUES (?, ?, ?)').run(id, params.mergeKey, next.revision);
     params.onSqlCommit?.(next);
     db.exec('COMMIT');
@@ -421,7 +434,7 @@ export async function getBookRevision(bookId: string, revision: number): Promise
     return found ? structuredClone(found.book) : null;
   }
   const row = getDb()!.prepare('SELECT payload FROM book_revisions WHERE book_id = ? AND revision = ?').get(bookId, revision) as { payload: string } | undefined;
-  return row ? JSON.parse(row.payload) : null;
+  return row ? JSON.parse(unpackBook(getDb()!,bookId,row.payload)) : null;
 }
 
 /** Scope authorization belongs to the API/WS caller. This never accepts structure changes. */
@@ -517,7 +530,21 @@ export async function saveArtifact(params: {
   const dir = bookDir(bookId);
   await fs.mkdir(dir, { recursive: true });
   const safeName = `${params.kind}-${format}${path.extname(params.filename) || ''}`;
-  await fs.writeFile(path.join(dir, safeName), params.bytes);
+  // Never truncate a published PDF on ENOSPC. An identical render only updates metadata.
+  const destination = path.join(dir, safeName);
+  const previous = await fs.stat(destination).catch((e) => {
+    if (e.code !== 'ENOENT') throw e;
+    return null;
+  });
+  if (previous?.size !== params.bytes.length || !(await fs.readFile(destination)).equals(params.bytes)) {
+    const temp = destination + '.' + randomUUID() + '.tmp';
+    try {
+      await fs.writeFile(temp, params.bytes, { flag: 'wx' });
+      await fs.rename(temp, destination);
+    } finally {
+      await fs.unlink(temp).catch(() => {});
+    }
+  }
 
   const record: StoredArtifact = {
     id: artifactKey(bookId, params.kind, format),

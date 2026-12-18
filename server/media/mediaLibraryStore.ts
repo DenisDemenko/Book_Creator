@@ -381,6 +381,40 @@ export function newAssetId(): string {
   return `md-${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}`;
 }
 
+// Separate URLs, passports and permissions. Only immutable, byte-identical
+// images owned by this author may share an inode. Unlinking one is independent.
+async function writeAssetFile(record: MediaAsset, bytes: Uint8Array): Promise<void> {
+  const target = assetPath(record);
+  if (record.mimeType.startsWith('image/') && !useJson()) {
+    const matches = getDb()!.prepare(`SELECT id FROM media_assets
+      WHERE owner_id=? AND mime_type=? AND size_bytes=? AND id<>?
+      ORDER BY created_at DESC LIMIT 8`).all(record.ownerId, record.mimeType, bytes.length, record.id) as {id:string}[];
+    for (const {id} of matches) {
+      const previous = assetPath({id, ownerId: record.ownerId, mimeType: record.mimeType});
+      try {
+        if (!(await fs.readFile(previous)).equals(bytes)) continue;
+        await fs.link(previous, target);
+        return;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT') continue;
+        if (['EXDEV','EPERM','EMLINK','ENOTSUP','ENOSYS'].includes(code ?? '')) break;
+        throw err;
+      }
+    }
+  }
+  // Never overwrite another version through a hard link.
+  const handle = await fs.open(target, 'wx');
+  try {
+    await handle.writeFile(bytes);
+  } catch (err) {
+    await fs.unlink(target).catch(() => {});
+    throw err;
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function saveAsset(params: {
   ownerId: string;
   bookId?: string | null;
@@ -469,7 +503,7 @@ export async function saveAsset(params: {
   // Спершу файл, потім опис: опис без файлу — це «битий рядок» у переліку,
   // а файл без опису — просто сміття, яке нікому не показується.
   await fs.mkdir(userDir(ownerId), { recursive: true });
-  await fs.writeFile(assetPath(record), params.bytes);
+  await writeAssetFile(record, params.bytes);
 
   try {
     await params.beforePersist?.();

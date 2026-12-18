@@ -7,6 +7,7 @@
 
 import { sweepStaleReservations } from './creditGate';
 import { startBackupSchedule } from './dbBackup';
+import { startBookCompaction } from './bookCompaction';
 
 const SWEEP_EVERY_MS = 10 * 60_000;
 /** Перший прохід — не одразу: база могла ще не відкритись, а минулий процес міг лишити резерви ще свіжими. */
@@ -18,4 +19,5 @@ export function startMaintenance(): void {
   const every = setInterval(() => sweepStaleReservations(), SWEEP_EVERY_MS);
   every.unref();
   startBackupSchedule();
+  startBookCompaction();
 }
