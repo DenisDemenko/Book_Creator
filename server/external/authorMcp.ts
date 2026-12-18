@@ -163,6 +163,12 @@ export function registerAuthorMcp(app: Express, hooks: Hooks = {}) {
     endpoint,
     (req, res, next) => {
       res.set('Cache-Control', 'no-store');
+      // A dashboard check must write only to the browser user's own account.
+      // Preserve the session identity before Bearer authentication replaces req.principal.
+      if (req.get('X-Studio-MCP') === '1') {
+        if (!req.principal?.id || req.principal.isGuest) return void res.status(401).end();
+        res.locals.mcpSessionOwner = req.principal.id;
+      }
       const origin = req.get('origin');
       if (
         origin &&
@@ -182,6 +188,8 @@ export function registerAuthorMcp(app: Express, hooks: Hooks = {}) {
     },
     requireExternalToken(),
     guarded(async (req, res) => {
+      if (res.locals.mcpSessionOwner && res.locals.mcpSessionOwner !== req.principal?.id)
+        return res.status(403).json({ error: 'Ключ не належить поточному автору.' });
       if (req.externalTokenScope !== SCOPE)
         return res.status(403).json({ error: 'Використайте окремий ключ MCP.' });
       const message = req.body;

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AuthorMcpChecks, type CheckProps } from './AuthorMcpChecks';
 import { API_BASE, apiPath } from '../utils/basePath';
 
 type Key = { id: string; prefix: string; createdAt: string };
@@ -20,7 +21,8 @@ async function request(method: string, suffix = '') {
   if (!r.ok || !data) throw new Error(data?.error || 'Не вдалося зв’язатися зі Studio. Оновіть сторінку.');
   return data;
 }
-export function AuthorMcpPanel() {
+export function AuthorMcpPanel(props: CheckProps) {
+  const [checking, setChecking] = useState(false);
   const [keys, setKeys] = useState<Key[]>([]);
   const [tools, setTools] = useState<string[]>([]);
   const [secret, setSecret] = useState('');
@@ -68,7 +70,7 @@ export function AuthorMcpPanel() {
         type="button"
         className="w-full text-left font-semibold"
         aria-expanded={open}
-        disabled={busy}
+        disabled={busy || checking}
         onClick={() => {
           setOpen(!open);
           setSecret('');
@@ -110,7 +112,7 @@ export function AuthorMcpPanel() {
           <button
             className={btn}
             type="button"
-            disabled={busy || !tools.length || !!secret}
+            disabled={busy || checking || !tools.length || !!secret}
             onClick={() => void act('POST')}
           >
             Створити ключ MCP
@@ -131,11 +133,20 @@ export function AuthorMcpPanel() {
               <button type="button" className={btn} onClick={() => void copy(secret)}>
                 Копіювати ключ
               </button>{' '}
-              <button type="button" className={btn} onClick={() => setSecret('')}>
+              <button type="button" className={btn} disabled={checking} onClick={() => setSecret('')}>
                 Приховати
               </button>
             </div>
           )}
+          <p role="status">{message}</p>
+          <AuthorMcpChecks
+            {...props}
+            key={keys.map((k) => k.id).join(',')}
+            secret={secret}
+            tools={tools}
+            locked={busy}
+            onBusy={setChecking}
+          />
           <p>
             3. Попросіть помічника показати план. Після збереження оновіть кабінет і відкрийте чернетку для
             перевірки.
@@ -153,12 +164,16 @@ export function AuthorMcpPanel() {
               <span>
                 {k.prefix}… · {new Date(k.createdAt).toLocaleString('uk-UA')}
               </span>
-              <button type="button" disabled={busy} className={btn} onClick={() => void act('DELETE', k)}>
+              <button
+                type="button"
+                disabled={busy || checking}
+                className={btn}
+                onClick={() => void act('DELETE', k)}
+              >
                 Відкликати
               </button>
             </div>
           ))}
-          <p role="status">{message}</p>
         </div>
       )}
     </section>

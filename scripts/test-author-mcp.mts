@@ -1,3 +1,4 @@
+import { runMcpCheck, sampleKeys, samples } from '../src/utils/authorMcpCheck';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -291,6 +292,81 @@ try {
   assert.equal(listCoursesForOwner('teacher').length, 1);
   assert.equal(synced.length, 5);
   console.log('PASS nine instruction sections, lessons, skills, assignments and sync callbacks');
+  // The test panel exercises the actual JSON-RPC protocol with a matching login.
+  const browserHeaders = { ...session('admin'), Origin: 'https://www.fusionlab.in.ua' };
+  assert.equal((await rpc(token, 'ping', {}, { 'X-Studio-MCP': '1' })).status, 401);
+  assert.equal(
+    (
+      await rpc(
+        writer,
+        'tools/call',
+        { name: 'create_book', arguments: { ...book, requestId: 'wrong-owner', save: true } },
+        browserHeaders,
+      )
+    ).status,
+    403,
+  );
+  assert.equal((await listBooks('writer')).length, 2);
+  const realFetch = globalThis.fetch;
+  const calls: string[] = [];
+  let cookie = 's-admin';
+  globalThis.fetch = async (target, init) => {
+    assert.equal(target, '/api/external/v1/mcp');
+    assert.equal(init?.credentials, 'same-origin');
+    assert.equal(init?.redirect, 'error');
+    const h = new Headers(init?.headers);
+    assert.equal(h.get('X-Studio-MCP'), '1');
+    h.set('cookie', 'nova_session=' + cookie);
+    h.set('Origin', 'https://www.fusionlab.in.ua');
+    calls.push(JSON.parse(String(init?.body)).method);
+    return realFetch(url, { ...init, headers: h });
+  };
+  try {
+    const signal = new AbortController().signal;
+    await assert.rejects(runMcpCheck('bad', 'check', '', signal), /повний ключ/);
+    assert.equal(calls.length, 0);
+    const before = (await listBooks('admin')).length;
+    const beforeCourses = listCoursesForOwner('admin').length;
+    const checked = await runMcpCheck('Bearer ' + token, 'check', '', signal);
+    assert.deepEqual(checked.tools, sampleKeys);
+    assert.deepEqual(calls, ['initialize', 'notifications/initialized', 'tools/list']);
+    assert.equal((await listBooks('admin')).length, before);
+    assert.equal(listCoursesForOwner('admin').length, beforeCourses);
+    await assert.rejects(runMcpCheck(writer, 'check', '', signal), /поточного/);
+    cookie = 's-writer';
+    await assert.rejects(runMcpCheck(writer, 'create_course', 'mcp-role-test', signal), /ролі/);
+    cookie = 's-admin';
+    for (const key of sampleKeys) {
+      const args = [token, key, 'dashboard-test-' + key, signal] as const;
+      const draft = (await runMcpCheck(...args)).draft!;
+      assert.equal(draft.replayed, false);
+      const retry = (await runMcpCheck(...args)).draft!;
+      assert.equal(retry.id, draft.id);
+      assert.equal(retry.replayed, true);
+      if (key === 'create_course') {
+        const c = getCourse(draft.id)!;
+        assert.equal(c.ownerId, 'admin');
+        assert.equal(c.title, samples[key].title);
+        assert.equal(c.modules[0].lessons.length, 2);
+        assert.ok(c.modules[0].lessons[1].assignment);
+      } else {
+        const b = (await getBook(draft.id))!.book as unknown as import('../src/types').Book;
+        assert.equal(b.title, samples[key].title);
+        if (key === 'create_book') assert.equal(b.chapters.length, 2);
+        else {
+          assert.equal(b.instructionOrigin?.docType, 'assembly');
+          assert.ok(JSON.stringify(b).includes('Установіть опори'));
+        }
+      }
+    }
+    assert.equal((await listBooks('admin')).length, before + 2);
+    assert.equal(listCoursesForOwner('admin').length, beforeCourses + 1);
+    console.log(
+      'PASS dashboard MCP handshake, account binding, three verified drafts, retry and role checks',
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
   const revoke = (role: string) =>
     fetch(keys + '/' + record.id, { method: 'DELETE', headers: session(role) });
   assert.equal((await revoke('writer')).status, 404);
