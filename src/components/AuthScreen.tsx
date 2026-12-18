@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Mail, Lock, User as UserIcon, ArrowRight, Eye, Sparkles, AlertTriangle, Sun, Moon } from 'lucide-react';
+import { useGoogleSignInReady } from '../hooks/useGoogleSignInReady';
+import './authAlert.css';
 import { useLanguage } from '../i18n/LanguageContext';
 import fusionLabStudioBrand from '../assets/fusion-lab-studio-brand.png';
 
@@ -36,6 +38,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const googleReady = useGoogleSignInReady(firebaseEnabled);
   const [busy, setBusy] = useState(false);
   const switchMode = (next: 'login' | 'register') => {
     setMode(next);
@@ -52,10 +55,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   const handleGoogle = async () => {
-    if (busy) return;
+    if (busy || !googleReady) return;
     setBusy(true);
-    await onLoginWithGoogle();
-    setBusy(false);
+    try {
+      await onLoginWithGoogle();
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -120,7 +126,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
               {error && (
                 <div
-                  className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2"
+                  className="p-3 rounded-xl studio-auth-alert border text-xs flex items-start gap-2"
                   role="alert"
                 >
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -207,7 +213,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <button
                 id="auth-google-btn"
                 type="button"
-                disabled={busy}
+                disabled={busy || !googleReady}
+                aria-busy={!googleReady}
                 onClick={handleGoogle}
                 className="w-full flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 font-semibold text-sm transition-colors disabled:opacity-60"
               >
@@ -217,7 +224,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <path fill="#FBBC05" d="M10.4 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C1 16.3 0 20 0 24s1 7.7 2.6 10.8l7.8-6.1z" />
                   <path fill="#34A853" d="M24 48c6.2 0 11.5-2.1 15.3-5.6l-7.6-5.9c-2.1 1.4-4.8 2.3-7.7 2.3-6.4 0-11.7-3.7-13.6-9.1l-7.8 6.1C6.5 42.6 14.6 48 24 48z" />
                 </svg>
-                <span>{t('auth.continueWithGoogle')}</span>
+                <span>{googleReady ? t('auth.continueWithGoogle') : `Google · ${t('auth.submitWait')}`}</span>
               </button>
             </>
           ) : (

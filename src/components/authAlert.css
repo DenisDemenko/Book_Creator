@@ -1,0 +1,12 @@
+.studio-auth-alert {
+  color: #ffe4e6;
+  background-color: #4c1021;
+  border-color: #fb7185;
+  overflow-wrap: anywhere;
+}
+
+html[data-theme="light"] .studio-auth-alert {
+  color: #881337;
+  background-color: #fff1f2;
+  border-color: #be123c;
+}

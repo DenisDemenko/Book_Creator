@@ -73,7 +73,7 @@ function firebaseErrorMessage(err: unknown): string {
     case 'auth/popup-closed-by-user':
       return 'Вікно входу закрито до завершення.';
     case 'auth/popup-blocked':
-      return 'Браузер заблокував вікно входу Google. Відкрийте сайт безпосередньо у Safari або Chrome та дозвольте спливаючі вікна.';
+      return 'Браузер заблокував вікно Google. Натисніть «Продовжити з Google» ще раз. Якщо вікно не відкриється, перевірте блокування спливних вікон у браузері.';
     case 'auth/operation-not-supported-in-this-environment':
       return 'Google-вхід не підтримується в цьому вбудованому браузері. Відкрийте сайт безпосередньо у Safari або Chrome.';
     case 'auth/unauthorized-domain':

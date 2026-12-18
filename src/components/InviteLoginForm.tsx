@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Loader2, LogIn, UserPlus } from 'lucide-react';
+import { useGoogleSignInReady } from '../hooks/useGoogleSignInReady';
+import './authAlert.css';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface InviteLoginFormProps {
@@ -29,6 +31,7 @@ export const InviteLoginForm: React.FC<InviteLoginFormProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const googleReady = useGoogleSignInReady(firebaseEnabled);
   const [busy, setBusy] = useState(false);
 
   const inputCls =
@@ -98,7 +101,7 @@ export const InviteLoginForm: React.FC<InviteLoginFormProps> = ({
       />
 
       {error && (
-        <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/40 text-rose-200 text-[11px] leading-relaxed">
+        <div role="alert" className="p-2.5 rounded-lg studio-auth-alert border text-xs leading-relaxed">
           {error}
         </div>
       )}
@@ -119,11 +122,12 @@ export const InviteLoginForm: React.FC<InviteLoginFormProps> = ({
             onClearError();
             void onLoginWithGoogle().finally(() => setBusy(false));
           }}
-          disabled={busy}
+          disabled={busy || !googleReady}
+          aria-busy={!googleReady}
           className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-60 border border-slate-700 text-slate-200 font-bold text-xs transition-all"
         >
           <span className="w-4 h-4 rounded-full bg-white text-slate-900 text-[10px] font-black flex items-center justify-center">G</span>
-          <span>{t('inviteAccept.googleBtn')}</span>
+          <span>{googleReady ? t('inviteAccept.googleBtn') : `Google · ${t('auth.submitWait')}`}</span>
         </button>
       )}
     </div>
