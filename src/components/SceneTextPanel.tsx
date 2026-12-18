@@ -1,3 +1,4 @@
+import { PanelInsert } from './PanelInsert';
 import React, { useState } from 'react';
 import type { Book, Section } from '../types';
 import { PanelTextField } from './PanelTextField';
@@ -93,6 +94,7 @@ export function SceneTextPanel({ book, section, editable, canImport, canManageCh
             if (editable) onUpdateBook(setSceneText(book, section.chapterId, section.id, e.target.value));
           }} />
       )}
+      <PanelInsert choices={[{ label, text: summary }]} />
       {allowed && <>
         <label className="block space-y-2">
           <span className="font-semibold">{en ? 'Import scenes' : 'Імпортувати сцени'}</span>

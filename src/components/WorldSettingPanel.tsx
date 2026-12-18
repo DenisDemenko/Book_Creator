@@ -7,7 +7,7 @@ import {WORLD_FIELDS,LOCATION_FIELDS,SETTING_FIELDS,type WorldBase} from '../../
 import {worldProse,insertWorldDescription} from '../utils/storyWorld';
 import {acceptAiOrigin} from '../../shared/aiTextOrigin';
 import {wizardApi} from '../utils/expressDraftSession';
-export function WorldSettingPanel({book,onUpdateBook,chapterId,sectionId,actor,readingLayout=false,readOnly=false,onInsertAtCursor,onDiscuss,initialAssetId,onReveal}:{book:Book;onUpdateBook:(book:Book)=>void;chapterId?:string;sectionId?:string;actor?:string;readingLayout?:boolean;readOnly?:boolean;onInsertAtCursor?:(text:string)=>void;onDiscuss?:(text:string,where:string)=>void;initialAssetId?:string;onReveal?:(chapterId:string,sectionId:string,text:string)=>void}){
+export function WorldSettingPanel({book,onUpdateBook,chapterId,sectionId,actor,readingLayout=false,readOnly=false,onInsertAtCursor,onDiscuss,initialAssetId,onReveal}:{book:Book;onUpdateBook:(book:Book)=>void;chapterId?:string;sectionId?:string;actor?:string;readingLayout?:boolean;readOnly?:boolean;onInsertAtCursor?:(text:string)=>boolean|void;onDiscuss?:(text:string,where:string)=>void;initialAssetId?:string;onReveal?:(chapterId:string,sectionId:string,text:string)=>void}){
  const {lang}=useLanguage(),en=lang==='en';const tr=(uk:string,eng:string)=>en?eng:uk;
  const live=useRef(book);live.current=book;
  const [kind,setKind]=useState<'world'|'location'|'setting'>('world'),[locationId,setLocationId]=useState(book.storyLocations?.[0]?.id||'');
@@ -30,7 +30,11 @@ export function WorldSettingPanel({book,onUpdateBook,chapterId,sectionId,actor,r
  function insert(){
   if(!value?.approved||disabled)return;
   const text=worldProse(value,kind);if(!text)return;
-  if(place==='cursor'&&onInsertAtCursor){onInsertAtCursor(text);setMessage(tr('Додано до курсора','Inserted at cursor'));return;}
+  if(place==='cursor'&&onInsertAtCursor){
+   const ok=onInsertAtCursor(text);
+   setMessage(ok===false ? tr('Спочатку встановіть курсор на поточній сторінці.','Place the cursor on the current page first.') : tr('Додано до курсора','Inserted at cursor'));
+   return;
+  }
   const ch=live.current.chapters.find(c=>c.sections.some(s=>s.id===destination));
   if(!ch)return;const next=insertWorldDescription(live.current,ch.id,destination,text,place==='start'?'start':'end');
   if(next){onUpdateBook(next);setMessage(tr('Додано до обраного розділу','Inserted into selected section'));onReveal?.(ch.id,destination,value.description);}

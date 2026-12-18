@@ -1,3 +1,4 @@
+import { WorldInsert } from './PanelInsert';
 import React, { useMemo, useState } from 'react';
 import { AtlasArchiveFile, atlasMemberName } from './AtlasArchiveFile';
 import type { Book } from '../types';
@@ -18,6 +19,7 @@ function Fields<T extends WorldBase>({ data, fields, en }: {
   data: T; fields: readonly (readonly [keyof T, string, string])[]; en: boolean;
 }) {
   return <div className="space-y-3 text-[15px] leading-relaxed">
+    <WorldInsert key={data.id} data={data} fields={fields} />
     {fields.map(([key, uk, english]) => {
       const value = data[key];
       if (key === 'name' || typeof value !== 'string' || !value.trim()) return null;

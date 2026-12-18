@@ -11,6 +11,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { PanelInsert } from './PanelInsert';
 import { Images, UserRound } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 
@@ -50,7 +51,7 @@ export const SceneVisualsPanel: React.FC<Props> = ({ bookId, sectionId, refreshK
     };
   }, [bookId, sectionId, refreshKey]);
 
-  if (!data) return null;
+  if (!data || data.sectionId !== sectionId) return null;
   return (
     <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3" data-scene-visuals={data.sectionId}>
       <h4 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">
@@ -88,6 +89,7 @@ export const SceneVisualsPanel: React.FC<Props> = ({ bookId, sectionId, refreshK
       ) : (
         <p className="text-[11px] text-slate-500">{t('visualLibrary.sceneEmpty')}</p>
       )}
+      <PanelInsert choices={data.cast.map(c => ({ id: c.entityId, label: c.name, text: c.name }))} />
       {data.illustrations.length > 0 && (
         <div className="space-y-1">
           <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">

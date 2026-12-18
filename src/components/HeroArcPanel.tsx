@@ -1,3 +1,4 @@
+import { PanelInsert } from './PanelInsert';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, TrendingUp, ListChecks, RotateCcw } from 'lucide-react';
 import {
@@ -267,6 +268,7 @@ export const HeroArcPanel: React.FC<HeroArcPanelProps> = ({ value, onChange, her
             rows={compact ? 3 : 4}
             className="w-full resize-y rounded-xl bg-slate-950 border border-slate-800 px-2.5 py-2 text-xs text-slate-200 leading-relaxed outline-none focus:border-amber-400"
           />
+          <PanelInsert choices={[{ label: step.title, text: state.answers[step.id] }]} />
           <div className="flex items-center justify-between pt-1">
             <button
               type="button"

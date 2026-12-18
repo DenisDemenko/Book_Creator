@@ -1,3 +1,4 @@
+import { WorldInsert } from './PanelInsert';
 import React from 'react';
 import { PanelTextField } from './PanelTextField';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -15,6 +16,7 @@ export function WorldFields({ value, fields = WORLD_FIELDS, onChange, disabled =
   const en = useLanguage().lang === 'en';
   return (
     <fieldset disabled={disabled} className="space-y-2 min-w-0" data-world-fields>
+      {readingLayout && value && <WorldInsert key={value.id} data={value} fields={fields} />}
       {fields.map(([key, uk, english]) => {
         const label = en ? english : uk;
         const control = {

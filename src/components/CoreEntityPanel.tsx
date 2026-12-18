@@ -1,3 +1,4 @@
+import { PanelInsert } from './PanelInsert';
 import React, { useMemo, useState } from 'react';
 import { Eye, EyeOff, MousePointerClick, Search, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -170,6 +171,9 @@ export const CoreEntityPanel: React.FC<CoreEntityPanelProps> = ({
       </div>
 
       <p className="text-[10px] text-slate-400 leading-relaxed">{t('coreEntities.subheading')}</p>
+      <PanelInsert choices={(query.trim() ? found : activeEntities()).map(entity => ({
+        label: entityName(entity) + ' · ' + entity.slug, text: entityName(entity),
+      }))} />
 
       {/* Кнопка приховування (п. 5): яскрава оранжево-зелена, як просив власник.
           Сама вона нічого не фарбує — лише перемикає видимість, яку читає

@@ -1,6 +1,8 @@
+import { PanelInsertContext, PanelInsert, HeroInsert } from './PanelInsert';
 import { aiDraftText } from '../../shared/aiTextOrigin';
 import { VoiceDictationButton } from './VoiceDictationButton';
 import { BookAtlas } from './BookAtlas';
+import { usePanelCursor } from '../hooks/usePanelCursor';
 import { WorldSettingPanel } from './WorldSettingPanel';
 import { ManuscriptTagPanel } from './ManuscriptTagPanel';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
@@ -2534,6 +2536,18 @@ export const EditorView: React.FC<EditorViewProps> = ({
     };
   }, [uaEditor, enEditor]);
 
+  const insertFromPanel = usePanelCursor(uaEditor, enEditor,
+    JSON.stringify([book.id, activeChapter?.id, activeSection?.id]), editorLanguageMode,
+    !isReader && !!activeSection);
+  const panelTarget = isReader || !activeSection ? null : {
+    en: uiLang === 'en',
+    insert(text: string, marked = false) {
+      if (!insertFromPanel(text, marked)) return false;
+      if (window.matchMedia('(max-width: 1023px)').matches) setShowRightPanel(false);
+      return true;
+    },
+  };
+
   useEffect(() => {
     if (!isFocusWindow) {
       setToolbarHidden(false);
@@ -4483,6 +4497,16 @@ export const EditorView: React.FC<EditorViewProps> = ({
    * Панель складу глави: додавання й прибирання героїв поточної глави
    * без впливу на сцени (затверджений варіант 2).
    */
+  const castInsertChoices = (ids: string[]) => ids.flatMap(id => {
+    const hero = book.characters.find(c => c.id === id);
+    if (!hero) return [];
+    const name = [hero.name, hero.surname].filter(Boolean).join(' ');
+    return [
+      { id, label: name, text: name },
+      { id: id + '-bio', label: name + (uiLang === 'en' ? ' · Biography' : ' · Біографія'), text: hero.biography },
+    ];
+  });
+
   const renderChapterCast = () => (
     <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5 shadow-md">
       <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2 flex-wrap">
@@ -4505,6 +4529,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       </div>
 
       <p className="text-[10px] text-slate-500 leading-relaxed">{t('editor.chapterCastHint')}</p>
+      <PanelInsert choices={castInsertChoices(chapterCast)} />
 
       {chapterCast.length === 0 ? (
         <p className="text-[11px] text-slate-500 italic">{t('editor.chapterCastEmpty')}</p>
@@ -4675,6 +4700,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
         </div>
       ) : (
         <div className={participantsCompact ? 'flex flex-wrap gap-2' : 'space-y-3'}>
+          {participantsCompact && <PanelInsert choices={castInsertChoices(sceneCharacters.map(part => part.characterId))} />}
           {sceneCharacters.map((charInScene, idx) => {
             const char = book.characters.find((c) => c.id === charInScene.characterId);
             const badge = char ? (roleBadges[char.role] || roleBadges.minor) : roleBadges.minor;
@@ -4828,6 +4854,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                   </div>
                 </div>
 
+                {char && <HeroInsert key={char.id} hero={char} part={charInScene} />}
                 <div className="space-y-1.5 pt-1 border-t border-slate-900">
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 block mb-0.5">{t('editor.charGoalLabel')}</label>
@@ -6018,6 +6045,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
           </div>
 
           {/* Tab Content Body */}
+          <PanelInsertContext.Provider value={panelTarget}>
           <div ref={panelScrollRef} data-panel-tab={rightPanelTab} className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 space-y-4 text-xs">
             {rightPanelTab === 'atlas' && (
               <BookAtlas key={book.id} book={book} en={uiLang === 'en'} current={activeSection?.id}
@@ -6174,7 +6202,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                 <WorldSettingPanel readingLayout book={book} onUpdateBook={onUpdateBook} chapterId={activeChapter?.id} sectionId={activeSection?.id}
                   actor={authUserId || undefined} readOnly={isReader}
                   onDiscuss={onDiscussInChat}
-                  onInsertAtCursor={text=>{if(!isReader) uaEditor?.chain().focus().insertContent(markerSnippetToNodes(text)).run();}}/>
+                  onInsertAtCursor={panelTarget ? text => panelTarget.insert(text, true) : undefined}/>
                 <ManuscriptTagPanel book={book} onDiscuss={onDiscussInChat}
                   onNavigate={handleNavigateToSearchMatch}/>
 
@@ -6206,6 +6234,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
                       {t('editor.sceneParams')}
                     </span>
 
+                    <PanelInsert choices={[
+                      { label: t('editor.sceneTitleLabel'), text: activeSection.scene.title },
+                      { label: t('editor.locationLabel'), text: activeSection.scene.location },
+                      { label: uiLang === 'en' ? 'Time' : 'Час', text: activeSection.scene.timeOfDay },
+                      { label: t('editor.conflictLabel'), text: activeSection.scene.conflict },
+                      { label: t('editor.resolutionLabel'), text: activeSection.scene.resolution },
+                    ]} />
                     {/* Scene Title */}
                     <div>
                       <label className="text-[11px] font-bold text-slate-400 block mb-1">{t('editor.sceneTitleLabel')}</label>
@@ -6353,6 +6388,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                         <p className="text-[11px] text-slate-300 leading-relaxed">
                           {activeSection.scene.aiDramaturgyNotes}
                         </p>
+                        <PanelInsert choices={[{ label: t('editor.sceneAiAnalysis'), text: aiDraftText(activeSection.scene.aiDramaturgyNotes), marked: true }]} />
                       </div>
                     )}
 
@@ -6486,6 +6522,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                       placeholder="English translation text for the international edition..."
                       className="w-full min-h-[260px] bg-slate-950 p-3 rounded-xl border border-slate-800/80 text-slate-200 font-serif-book text-sm leading-relaxed focus:outline-hidden resize-y"
                     />
+                    <PanelInsert choices={[{ label: t('editor.enInlineEditorHeading'), text: activeSection?.contentEn }]} />
                   </div>
                 )}
 
@@ -6615,6 +6652,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                         </div>
                         <div className="font-bold text-white">{q.title}</div>
                         <div className="text-[10px] text-slate-400 font-mono truncate">{q.payload}</div>
+                        <PanelInsert choices={[{ label: q.title || q.code, text: q.payload }]} />
                       </div>
                     ))
                   )}
@@ -6639,6 +6677,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                         </div>
                         {fn.term && <div className="font-bold text-white text-[11px]">{fn.term}</div>}
                         <div className="text-slate-300 text-[11px]">{fn.text}</div>
+                        <PanelInsert choices={[{ label: fn.term || fn.marker.toString(), text: fn.text }]} />
                       </div>
                     ))
                   )}
@@ -6695,6 +6734,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                           </button>
                         </div>
                         <div className="text-[10px] text-slate-400 italic truncate">"{tag.textSnippet}"</div>
+                        <PanelInsert choices={[{ label: tag.label, text: tag.textSnippet }]} />
                       </div>
                     ))
                   )}
@@ -6860,6 +6900,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
                       })}
                     </div>
 
+                    <PanelInsert choices={[{ label: uiLang === 'en' ? 'Suggestion' : 'Пропозиція ШІ',
+                      text: aiDraftText(currentProposal.proposedText), marked: true }]} />
                     <div className="grid grid-cols-2 gap-2 pt-2">
                       <button
                         onClick={handleAcceptProposal}
@@ -6909,6 +6951,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                     <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
                       <h4 className="text-slate-400 font-semibold mb-1 text-xs">{t('editor.readerResponseImpressionTitle')}</h4>
                       <p className="text-slate-200 leading-relaxed text-xs">{readerResponseResult.impression}</p>
+                      <PanelInsert choices={[{ label: uiLang === 'en' ? 'Impression' : 'Враження', text: aiDraftText(readerResponseResult.impression), marked: true }]} />
                     </div>
 
                     {readerResponseResult.dropOffRisk && (
@@ -6984,6 +7027,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                             <span className="text-lg font-bold [color:var(--sun-soft)]">{openingStrengthResult.score}%</span>
                             <p className="text-[11px] text-slate-400">{openingStrengthResult.summary}</p>
                           </div>
+                          <PanelInsert choices={[{ label: uiLang === 'en' ? 'Summary' : 'Підсумок', text: aiDraftText(openingStrengthResult.summary), marked: true }]} />
                           <div className="space-y-1.5">
                             {openingStrengthResult.checklist.map((item) => (
                               <div
@@ -7069,6 +7113,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
             )}
 
           </div>
+          </PanelInsertContext.Provider>
         </aside>
       )}
 
@@ -7467,7 +7512,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
           bodyClassName="p-3 overflow-auto"
           onClose={() => setParticipantsUnpinned(false)}
         >
-          {renderSceneParticipants()}
+          <PanelInsertContext.Provider value={panelTarget}>{renderSceneParticipants()}</PanelInsertContext.Provider>
         </DraggablePanel>
       )}
 

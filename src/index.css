@@ -2388,3 +2388,10 @@ html[data-header-collapsed='true'] {
     border-radius: 0;
   }
 }
+
+/* Sidebar actions follow the active day palette, including the detached cast. */
+[data-theme="light"] [data-panel-insert] [data-insert-at-caret] {
+  color: var(--fl-accent, #065f46);
+  background: var(--fl-accent-soft, #ecfdf5);
+  border-color: currentColor;
+}

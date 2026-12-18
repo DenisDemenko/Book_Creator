@@ -11,6 +11,11 @@
  * Запуск: npm run test:editor-right-panel
  */
 import fs from 'node:fs';
+import type { Editor } from '@tiptap/core';
+import { Schema } from '@tiptap/pm/model';
+import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { history, undo } from '@tiptap/pm/history';
+import { insertPanelText } from '../src/hooks/usePanelCursor';
 
 let pass = 0;
 let fail = 0;
@@ -78,6 +83,34 @@ console.log('\nТексти:');
   t('укр.: «Розгорнути праву панель» / «Згорнути праву панель»', dict.includes("rightPanelExpand: 'Розгорнути праву панель'") && dict.includes("rightPanelCollapse: 'Згорнути праву панель'"));
   t('англ.: Expand / Collapse the right panel', dict.includes("rightPanelExpand: 'Expand the right panel'") && dict.includes("rightPanelCollapse: 'Collapse the right panel'"));
   t('тур каже, що панель згорнута і як її розгорнути', tour.includes('Панель згорнута до правого краю — натисніть стрілку'));
+}
+
+console.log('\nВставлення матеріалу з панелі:');
+{
+  const schema = new Schema({ nodes: {
+    doc: { content: 'paragraph+' }, paragraph: { content: 'inline*' },
+    hardBreak: { inline: true, group: 'inline' }, text: { group: 'inline' },
+  } });
+  const doc = schema.node('doc', null, ['Перша', 'До після'].map(line =>
+    schema.node('paragraph', null, schema.text(line))));
+  const pos = doc.firstChild!.nodeSize + 3;
+  let state = EditorState.create({ doc, selection: TextSelection.create(doc, pos), plugins: [history()] });
+  const dispatch = (tr: Transaction) => { state = state.apply(tr); };
+  const editor = {
+    get state() { return state; }, isEditable: true, isDestroyed: false,
+    view: { dispatch, focus() {} },
+  } as unknown as Editor;
+  const content = () => state.doc.lastChild!.textContent;
+  t('порожнє поле не змінює рукопис', !insertPanelText(editor, '  ') && state.doc.eq(doc));
+  t('вставка в другому абзаці зберігає обидві частини',
+    insertPanelText(editor, '<ліс>') && content() === 'До<ліс> після' && state.doc.firstChild!.eq(doc.firstChild!));
+  t('наступна вставка продовжує попередню', insertPanelText(editor, '!') && content() === 'До<ліс>! після');
+  t('Ctrl+Z скасовує лише одну вставку', undo(state, dispatch) && content() === 'До<ліс> після');
+  dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos + 2, pos)));
+  t('виділення у зворотному напрямку не стирається', insertPanelText(editor, 'x') && content() === 'Доx<ліс> після');
+  t('переноси рядків і абзаци збережено', insertPanelText(editor, 'a\nb\n\nc') &&
+    state.doc.childCount === 3 && state.doc.child(1).child(1).type.name === 'hardBreak' && content() === 'c<ліс> після');
+  t('читач не може вставляти', !insertPanelText({ ...editor, isEditable: false } as Editor, 'x'));
 }
 
 console.log(`\nПідсумок: ${pass} пройшло, ${fail} впало`);
