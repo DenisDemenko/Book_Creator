@@ -43,6 +43,8 @@ interface DashboardViewProps {
   onNavigateToTab: (tab: NavigationTab) => void;
   /** Відкрити майстер створення книги (CreateBookModal у власника, App.tsx). */
   onOpenCreateWizard: () => void;
+  onImportBook?: () => void;
+  onImportBed?: () => void;
   /** Створити порожню книгу «з нульової планки» й одразу відкрити редактор. */
   onCreateBlankBook: () => void;
   /** Відкрити книгу, знайдену локально або отриману з сервера без перезапису. */
@@ -94,6 +96,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   totalWords,
   onNavigateToTab,
   onOpenCreateWizard,
+  onImportBook,
+  onImportBed,
   onCreateBlankBook,
   onOpenExistingBook,
   onDeleteBook,
@@ -414,7 +418,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      <StudioBookDocuments books={serverBooks.filter(b=>b.ownerId===authUser?.id)} userId={authUser?.id??null} opening={openingBookId} onOpen={id=>void handleOpenCloudBook(id)} onDelete={b=>setBookToDelete(b)} onCreate={()=>setCreateChooserOpen(true)}/>
+      <StudioBookDocuments books={serverBooks.filter(b=>b.ownerId===authUser?.id)} userId={authUser?.id??null} opening={openingBookId} onOpen={id=>void handleOpenCloudBook(id)} onDelete={b=>setBookToDelete(b)} onCreate={()=>setCreateChooserOpen(true)} onImport={onImportBook} onImportBed={onImportBed}/>
       {/* Швидке повернення до книги з іншого пристрою. Чужі книги сервер не віддає. */}
       <section data-testid="existing-book-entry" className="nova-glass-dark rounded-2xl p-5 border border-cyan-500/30">
         <div className="flex items-center gap-2 mb-2">

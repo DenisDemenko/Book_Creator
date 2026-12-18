@@ -28,6 +28,7 @@ import {
   Mic,
   Menu,
   MoreHorizontal,
+  Upload,
   X,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
@@ -62,6 +63,7 @@ interface HeaderNavProps {
   onOpenVersionModal?: () => void;
   /** Плагін «Імпорт нотаток iPhone» (запис #191) — новий пункт розкривного меню «Плагіни». */
   onOpenNotesImport?: () => void;
+  onOpenImportBook?: () => void;
   onSave: () => void;
   onOpenSettings: () => void;
   collaborators?: CollaboratorPresence[];
@@ -98,6 +100,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onOpenRoleModal,
   onOpenVersionModal,
   onOpenNotesImport,
+  onOpenImportBook,
   onSave,
   onOpenSettings,
   collaborators = [],
@@ -686,6 +689,14 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             {t('onboardingTour.startBtn')}
           </button>
           )}
+
+          {onOpenImportBook && <button type="button" id="header-import-book-btn" onClick={onOpenImportBook}
+            aria-label={lang==='en'?'Import book or drawing':'Імпортувати книгу або креслення'}
+            title={lang==='en'?'Import book or drawing':'Імпортувати книгу або креслення'}
+            className="shrink-0 flex h-10 items-center justify-center gap-1.5 rounded-xl badge-glass px-2 [color:var(--sun-soft)] hover:bg-white/[0.06]">
+            <Upload className="w-5 h-5"/>
+            {!isMobile&&<span className="text-xs font-bold">{lang==='en'?'Import':'Імпорт'}</span>}
+          </button>}
 
           {/* Телефон: «Зберегти» іконкою та «Ще» — завжди в рядку шапки. */}
           {isMobile && (

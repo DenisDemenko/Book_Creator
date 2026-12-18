@@ -229,6 +229,7 @@ function StudioApp() {
   const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
   const [isCreateBookModalOpen, setIsCreateBookModalOpen] = useState<boolean>(false);
   const [isImportBookModalOpen, setIsImportBookModalOpen] = useState<boolean>(false);
+  const [importConstructor, setImportConstructor] = useState<'bed' | undefined>();
   const [isImportWizardModalOpen, setIsImportWizardModalOpen] = useState<boolean>(false);
   const [isCollabDrawerOpen, setIsCollabDrawerOpen] = useState<boolean>(false);
 
@@ -1562,6 +1563,12 @@ function StudioApp() {
   // доступно ролям з дозволом canImportBook (admin/writer/translator/
   // designer/publisher; читач і гість — ні, кнопка й модалка для них не
   // рендеряться, а ImportBookModal додатково перевіряє дозвіл сама).
+  const openBookImport = (constructor?: 'bed') => {
+    if (!auth.user || auth.isGuest || !hasPermission(currentRole, 'canImportBook')) return;
+    if (constructor && !canAccessTab(currentRole, 'editor')) return;
+    setImportConstructor(constructor);
+    setIsImportBookModalOpen(true);
+  };
   const handleImportBook = (importedBook: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor') => {
     setBook(importedBook);
     const firstChapter = importedBook.chapters[0];
@@ -1572,8 +1579,8 @@ function StudioApp() {
     if (!importedBook.engineeringDocument && target !== 'pdf-editor') launchOnboarding({ source: 'import_project', projectId: importedBook.id, projectType: 'book', projectTitle: importedBook.title });
 
     addLogEntry(
-      'Імпорт книги з ZIP',
-      `Книгу «${importedBook.title}» [ID: ${importedBook.id}] відкрито з резервної копії ZIP` +
+      importedBook.engineeringDocument ? 'Імпорт креслення Fusion Lab' : 'Імпорт книги з ZIP',
+      `Книгу «${importedBook.title}» [ID: ${importedBook.id}] відкрито з ${importedBook.engineeringDocument?'інженерного комплекту':'резервної копії ZIP'}` +
         (manifest?.exportedAt ? ` (експортовано ${new Date(manifest.exportedAt).toLocaleString('uk-UA')})` : '') +
         `. Глав: ${importedBook.chapters.length}.`,
       'system',
@@ -2248,6 +2255,7 @@ function StudioApp() {
         roleLocked={isRoleLocked}
         onOpenVersionModal={() => setIsVersionModalOpen(true)}
         onOpenNotesImport={() => setIsNotesImportOpen(true)}
+        onOpenImportBook={auth.user && !auth.isGuest && hasPermission(currentRole,'canImportBook') ? () => openBookImport() : undefined}
         onSave={handleManualSave}
         onOpenSettings={() => setIsSettingsOpen(true)}
         collaborators={collaborators}
@@ -2486,7 +2494,7 @@ function StudioApp() {
             onOpenRoleModal={openRoleMatrix}
             onOpenVersionModal={() => setIsVersionModalOpen(true)}
             onOpenCreateBookModal={() => setIsCreateBookModalOpen(true)}
-            onOpenImportBookModal={() => setIsImportBookModalOpen(true)}
+            onOpenImportBookModal={() => openBookImport()}
             onExportBackup={handleExportBackup}
             onNavigateToTab={handleSelectTab}
             onOpenImportWizardModal={() => setIsImportWizardModalOpen(true)}
@@ -2539,6 +2547,8 @@ function StudioApp() {
             totalWords={totalWords}
             onNavigateToTab={handleSelectTab}
             onOpenCreateWizard={() => setIsCreateBookModalOpen(true)}
+            onImportBook={auth.user && !auth.isGuest && hasPermission(currentRole,'canImportBook') ? () => openBookImport() : undefined}
+            onImportBed={auth.user && !auth.isGuest && hasPermission(currentRole,'canImportBook') && canAccessTab(currentRole,'editor') ? () => openBookImport('bed') : undefined}
             onCreateBlankBook={handleCreateBlankBook}
             onOpenExistingBook={handleOpenExistingBook}
             onDeleteBook={handleDeleteBook}
@@ -2909,8 +2919,9 @@ function StudioApp() {
       {/* Open Book from Backup ZIP Modal */}
       <ImportBookModal
         isOpen={isImportBookModalOpen}
-        onClose={() => setIsImportBookModalOpen(false)}
+        onClose={() => { setIsImportBookModalOpen(false); setImportConstructor(undefined); }}
         currentRole={currentRole}
+        expectedConstructor={importConstructor}
         onImportBook={handleImportBook}
       />
 
