@@ -106,7 +106,7 @@ declare global {
   namespace Express {
     interface Request {
       externalTokenId?: string;
-      /** Область токена: null — повний доступ, 'photo-drafts' — лише чернетки за фото. */
+      /** null — звичайний зовнішній API, photo-drafts — GrabFusion, author-mcp — нові чернетки. */
       externalTokenScope?: string | null;
     }
   }
@@ -199,7 +199,7 @@ async function ownBook(bookId: string, userId: string) {
 }
 
 /**
- * Чи пускає область токена на цей шлях. Повний токен (без області) — скрізь.
+ * Перевірка шляху. Для MCP маршрут додатково вимагає саме author-mcp.
  * Токен GrabFusion (`photo-drafts`) — лише чернетки за фото й `GET /me`: витік
  * токена з сервісу застосунку не має відкривати книги автора. Будь-яка інша
  * (невідома) область — лише `/me`.
@@ -207,6 +207,7 @@ async function ownBook(bookId: string, userId: string) {
 export function scopeAllowsPath(scope: string | null | undefined, urlPath: string): boolean {
   if (!scope) return true;
   const p = urlPath.split('?')[0].replace(/\/+$/, '');
+  if (scope === 'author-mcp') return p === '/api/external/v1/mcp' || p === '/studio/api/external/v1/mcp';
   if (p === '/api/external/v1/me') return true;
   if (scope === 'photo-drafts') return p === '/api/external/v1/photo-drafts' || p.startsWith('/api/external/v1/photo-drafts/');
   return false;
@@ -351,6 +352,7 @@ export function registerExternalApiRoutes(app: Express, deps: ExternalApiDeps): 
       }
       // Область майбутнього токена: GrabFusion просить лише чернетки за фото.
       const scope = parseTokenScope(req.body?.scope);
+      if (scope === 'author-mcp') return fail(res, 400, 'scope_denied', 'Підключіть MCP у кабінеті автора.');
       const defaultName = scope === 'photo-drafts' ? 'GrabFusion' : 'DesignCraft (локально)';
       const issued = pairing.issue(userId, String(req.body?.name || defaultName), scope);
       // Для GrabFusion — ще й посилання для QR: адреса застосунка + цей самий одноразовий код у фрагменті (shared/grabfusionPair.ts).

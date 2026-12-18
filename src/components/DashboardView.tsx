@@ -35,6 +35,7 @@ import { getPrivateDoc, setPendingPrivateStore, usablePrivateStores, type Privat
 import { PrivateMaterialsSection } from './PrivateMaterialsSection';
 import { PrivateScanReview } from './PrivateScanReview';
 import {StudioBookDocuments} from './StudioBookDocuments';
+import { AuthorMcpPanel } from './AuthorMcpPanel';
 
 interface DashboardViewProps {
   book: Book;
@@ -418,6 +419,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
+      {authUser?.id && !authUser.isGuest && <AuthorMcpPanel key={authUser.id}/>}
       <StudioBookDocuments books={serverBooks.filter(b=>b.ownerId===authUser?.id)} userId={authUser?.id??null} opening={openingBookId} onOpen={id=>void handleOpenCloudBook(id)} onDelete={b=>setBookToDelete(b)} onCreate={()=>setCreateChooserOpen(true)}/>
       {/* Швидке повернення до книги з іншого пристрою. Чужі книги сервер не віддає. */}
       <section data-testid="existing-book-entry" className="nova-glass-dark rounded-2xl p-5 border border-cyan-500/30">

@@ -104,6 +104,7 @@ import { registerSupportChatRoutes } from './server/supportChatRoutes';
 import { bookWritingInstructions } from './server/ai/skills/bookWriting';
 import { registerChatRoutes, CHAT_USAGE_CONTEXT } from './server/chatRoutes';
 import { registerApiKeysRoutes } from './server/apiKeysRoutes';
+import { registerAuthorMcp } from './server/external/authorMcp';
 import { registerExternalApiRoutes } from './server/external/externalApiRoutes';
 import { recognizeScanWithCoreVision } from './server/external/scanRecognizer';
 import { registerPhotoDraftRoutes } from './server/external/photoDraftRoutes';
@@ -535,6 +536,8 @@ async function startServer() {
   // 40mb — щоб панель медіатеки могла прийняти до 10 референсних
   // зображень base64 разом в одному запиті (задача #52): типове фото
   // 3-4MB×10 із запасом на base64-роздування (~33%).
+  // Apply the connector limit before the larger media upload parser, including compressed bodies.
+  app.use(['/api/external/v1/mcp','/studio/api/external/v1/mcp'], express.json({limit:'512kb'}));
   app.use(express.json({ limit: '40mb' }));
 
   // Nova вміє жити під префіксом шляху (Фаза G3): у проді перед нею стоїть
@@ -599,6 +602,10 @@ async function startServer() {
       if (!access || !canRead(assetLevel(access.effective,record.id??''))) return false;
       return (await bookMediaOwners(record.bookId, realtimeAccessDeps, getCoreRepository())).has(record.ownerId);
     },
+  });
+  registerAuthorMcp(app, {
+    book: stored => scheduleCoreSync({repo:getCoreRepository(),queue:getCoreJobQueue()}, stored, `user:${stored.ownerId}`),
+    course: id => ensureCourseInCore(`${COURSE_PREFIX}${id}`),
   });
   // Зовнішній API (WriterScan — фото сторінки з телефону → «Вхідні» медіатеки).
   // Токен застосунку, а не cookie; розпізнавання — модель зору ядра AI.

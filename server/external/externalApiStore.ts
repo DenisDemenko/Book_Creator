@@ -37,13 +37,13 @@ export interface ExternalApiToken {
   /**
    * Область дії. `null` — повний доступ зовнішнього API (WriterScan, DesignCraft,
    * агент). `photo-drafts` — лише чернетки за фото й `GET /me` (GrabFusion):
-   * витік такого токена не відкриває книги автора.
+   * Область author-mcp відкриває лише створення чернеток через MCP.
    */
   scope: ExternalTokenScope | null;
 }
 
 /** Відомі області токена. Невідома область у базі трактується як «нічого не дозволено». */
-export const EXTERNAL_TOKEN_SCOPES = ['photo-drafts'] as const;
+export const EXTERNAL_TOKEN_SCOPES = ['photo-drafts', 'author-mcp'] as const;
 export type ExternalTokenScope = (typeof EXTERNAL_TOKEN_SCOPES)[number];
 
 export function parseTokenScope(value: unknown): ExternalTokenScope | null {
