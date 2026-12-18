@@ -7,6 +7,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth, googleProvider } from '../utils/firebase';
+import { googleLogin, type GoogleRetry } from '../utils/googleLogin';
 import type { AuthUser, UserRole } from '../types';
 import type { ParticipationRole } from '../utils/participationRoles';
 
@@ -31,16 +32,18 @@ export interface AuthState {
   permissions: Record<string, boolean>;
   loading: boolean;
   error: string | null;
+  googleRetry?: GoogleRetry;
   /** Чи налаштований Firebase-вхід на сервері — якщо ні, форма ховається. */
   firebaseEnabled: boolean;
   /** Чи не залишився гість гостем через свідомий вибір «продовжити без входу». */
   dismissedLogin: boolean;
 }
 
+type StudioSession = { user: AuthUser; permissions: Record<string, boolean> };
 const DISMISS_KEY = 'nova_guest_dismissed_login';
 
 /** Спільна частина login/register/Google: обмінює Firebase-користувача на сесію сервера. */
-async function exchangeForSession(): Promise<{ user: AuthUser; permissions: Record<string, boolean> } | { error: string }> {
+async function exchangeForSession(google = false): Promise<StudioSession | { error: string }> {
   const current = auth.currentUser;
   if (!current) return { error: 'Не вдалося визначити користувача Firebase.' };
 
@@ -51,8 +54,10 @@ async function exchangeForSession(): Promise<{ user: AuthUser; permissions: Reco
     credentials: 'same-origin',
     body: JSON.stringify({ idToken }),
   });
+  if (google && res.status >= 500) throw new Error('Studio session unavailable');
   const data = await res.json();
   if (!res.ok) return { error: data?.error || 'Не вдалося увійти.' };
+  if (!data?.user?.id || data.user.isGuest) throw new Error('Invalid Studio session response');
   return { user: { ...data.user, isGuest: false }, permissions: data.permissions || {} };
 }
 
@@ -146,7 +151,7 @@ export function useAuth() {
     refresh();
   }, [refresh]);
 
-  function applySessionResult(result: { user: AuthUser; permissions: Record<string, boolean> } | { error: string }): boolean {
+  function applySessionResult(result: StudioSession | { error: string }): boolean {
     if ('error' in result) {
       setState((p) => ({ ...p, error: result.error }));
       return false;
@@ -167,7 +172,7 @@ export function useAuth() {
   }
 
   const login = useCallback(async (email: string, password: string): Promise<boolean> => {
-    setState((p) => ({ ...p, error: null }));
+    setState((p) => ({ ...p, error: null, googleRetry: undefined }));
     try {
       await signInWithEmailAndPassword(auth, email, password);
       return applySessionResult(await exchangeForSession());
@@ -179,7 +184,7 @@ export function useAuth() {
 
   const register = useCallback(
     async (email: string, password: string, name: string): Promise<boolean> => {
-      setState((p) => ({ ...p, error: null }));
+      setState((p) => ({ ...p, error: null, googleRetry: undefined }));
       try {
         const credential = await createUserWithEmailAndPassword(auth, email, password);
         if (name.trim()) {
@@ -194,16 +199,23 @@ export function useAuth() {
     []
   );
 
-  const loginWithGoogle = useCallback(async (): Promise<boolean> => {
-    setState((p) => ({ ...p, error: null }));
-    try {
-      await signInWithPopup(auth, googleProvider);
-      return applySessionResult(await exchangeForSession());
-    } catch (err) {
-      setState((p) => ({ ...p, error: firebaseErrorMessage(err) }));
+  const runGoogle = useCallback(async (retry?: GoogleRetry): Promise<boolean> => {
+    setState((p) => ({ ...p, error: null, googleRetry: undefined }));
+    const result = await googleLogin<StudioSession>({
+      popup: async () => (await signInWithPopup(auth, googleProvider)).user.uid,
+      currentUid: () => auth.currentUser?.uid,
+      exchange: () => exchangeForSession(true),
+      describe: firebaseErrorMessage,
+      retry,
+    });
+    if ('error' in result) {
+      setState((p) => ({ ...p, error: result.error, googleRetry: result.googleRetry }));
       return false;
     }
+    return applySessionResult(result);
   }, []);
+  const loginWithGoogle = useCallback(() => runGoogle(), [runGoogle]);
+  const retryGoogle = state.error && state.googleRetry ? () => runGoogle(state.googleRetry) : undefined;
 
   const submitRoleSurvey = useCallback(async (roles: readonly ParticipationRole[]) => {
     const res = await fetch('/api/auth/roles', {
@@ -256,7 +268,7 @@ export function useAuth() {
     setState((p) => ({ ...p, dismissedLogin: true }));
   }, []);
 
-  const clearError = useCallback(() => setState((p) => ({ ...p, error: null })), []);
+  const clearError = useCallback(() => setState((p) => ({ ...p, error: null, googleRetry: undefined })), []);
 
   const isGuest = !state.user || state.user.isGuest;
   const isAdmin = state.user?.role === 'admin';
@@ -274,6 +286,7 @@ export function useAuth() {
     register,
     submitRoleSurvey,
     loginWithGoogle,
+    retryGoogle,
     logout,
     continueAsGuest,
     clearError,

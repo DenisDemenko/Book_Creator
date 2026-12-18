@@ -9,6 +9,7 @@ interface AuthScreenProps {
   onLogin: (email: string, password: string) => Promise<boolean>;
   onRegister: (email: string, password: string, name: string) => Promise<boolean>;
   onLoginWithGoogle: () => Promise<boolean>;
+  onRetryGoogle?: () => Promise<boolean>;
   onContinueAsGuest: () => void;
   onClearError: () => void;
   error: string | null;
@@ -26,6 +27,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onLogin,
   onRegister,
   onLoginWithGoogle,
+  onRetryGoogle,
   onContinueAsGuest,
   onClearError,
   error,
@@ -54,11 +56,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setBusy(false);
   };
 
-  const handleGoogle = async () => {
+  const handleGoogle = async (action: () => Promise<boolean>) => {
     if (busy || !googleReady) return;
     setBusy(true);
     try {
-      await onLoginWithGoogle();
+      await action();
     } finally {
       setBusy(false);
     }
@@ -130,7 +132,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   role="alert"
                 >
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{error}</span>
+                  <div>
+                    <span>{error}</span>
+                    {onRetryGoogle && (
+                      <button
+                        type="button"
+                        disabled={busy || !googleReady}
+                        onClick={() => void handleGoogle(onRetryGoogle)}
+                        className="mt-2 block min-h-11 rounded-lg border border-current px-3 text-sm font-bold"
+                      >
+                        Повторити вхід
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -215,7 +229,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 type="button"
                 disabled={busy || !googleReady}
                 aria-busy={!googleReady}
-                onClick={handleGoogle}
+                onClick={() => void handleGoogle(onLoginWithGoogle)}
                 className="w-full flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 font-semibold text-sm transition-colors disabled:opacity-60"
               >
                 <svg className="w-4 h-4" viewBox="0 0 48 48" aria-hidden="true">

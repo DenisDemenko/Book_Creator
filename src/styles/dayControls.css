@@ -153,3 +153,45 @@ html[data-theme=light][data-day-palette] {
     box-shadow:none;
   }
 }
+
+/* MCP uses the same accent as the account name in the Studio header. */
+html[data-theme="light"] [data-author-mcp] {
+  --mcp-ink: var(--fl-accent, var(--sun-acc, #006248));
+  --mcp-fill: var(--fl-tint, #ddf3ea);
+  & :is(h3, a, [aria-expanded], .text-cyan-200, [role="status"], [role="status"] > div) {
+    font-family: inherit;
+    color: var(--mcp-ink);
+  }
+  & :is(button.text-cyan-100, button.text-cyan-200) {
+    --day-ink: var(--mcp-ink) !important;
+    --day-fill: var(--mcp-fill) !important;
+    --day-hover: color-mix(in srgb, var(--mcp-ink) 9%, var(--mcp-fill)) !important;
+  }
+  & .bg-slate-900, & [data-mcp-checks] {
+    background: var(--fl-paper, white);
+    box-shadow: none;
+    border-color: var(--fl-line, #cfd9da);
+  }
+  & [data-mcp-checks] {
+    border-color: var(--mcp-ink);
+  }
+  & input {
+    border: 1px solid var(--fl-line, #cfd9da);
+  }
+  & [data-mcp-verify], & button[aria-label]:hover:not(:disabled) {
+    color: var(--mcp-ink);
+    background: var(--mcp-fill);
+  }
+  & [data-mcp-verify] {
+    border: 1px solid currentColor;
+  }
+  & [role="status"]:not(:empty) {
+    font-weight: 600;
+    line-height: 1.5;
+    border-inline-start: 3px solid currentColor;
+    border-radius: 0.375rem;
+    padding: 0.625rem 0.75rem;
+    background: var(--mcp-fill);
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,3 +1,4 @@
+import { CircleAlert, CircleCheck } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { runMcpCheck, sampleKeys, samples, type Sample } from '../utils/authorMcpCheck';
 import { apiPath } from '../utils/basePath';
@@ -141,6 +142,7 @@ export function AuthorMcpChecks({
   }
   return (
     <div
+      data-mcp-checks
       data-testid="author-mcp-checks"
       className="space-y-3 rounded-xl border border-cyan-700/70 bg-slate-950/60 p-3 sm:p-4"
     >
@@ -171,11 +173,24 @@ export function AuthorMcpChecks({
       <button
         type="button"
         disabled={busy}
+        data-mcp-verify
         onClick={() => void run('check')}
         className="w-full min-h-11 rounded-lg bg-cyan-300 px-3 py-2.5 font-bold text-slate-950 disabled:opacity-60"
       >
         {pending === 'check' ? 'Перевіряємо…' : 'Перевірити MCP'}
       </button>
+      <div role="status" aria-live="polite" aria-atomic="true" className="empty:hidden">
+        {notice && (
+          <div className={`flex items-start gap-2 ${notice.error ? 'text-amber-200' : 'text-emerald-200'}`}>
+            {notice.error ? (
+              <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            ) : (
+              <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            )}
+            <span>{notice.message}</span>
+          </div>
+        )}
+      </div>
       <p className="text-sm text-slate-300">
         Перевірка з’єднання нічого не записує. Кожен тест нижче додає приватну чернетку. Повтор у цій вкладці
         відкриває доступ до того самого прикладу.
@@ -194,7 +209,7 @@ export function AuthorMcpChecks({
                 aria-label={labels[tool]}
                 className="w-full rounded-lg px-3 py-3 text-left hover:bg-cyan-950 disabled:opacity-60"
               >
-                <span className="block font-semibold text-cyan-200">
+                <span className="block font-bold text-cyan-200">
                   {pending === tool ? 'Перевіряємо…' : labels[tool]}
                 </span>
                 <span className="mt-1 block text-xs text-slate-300">
@@ -217,9 +232,6 @@ export function AuthorMcpChecks({
             </div>
           );
         })}
-      </div>
-      <div role="status" aria-live="polite" className={notice?.error ? 'text-amber-200' : 'text-emerald-200'}>
-        {notice?.message}
       </div>
     </div>
   );

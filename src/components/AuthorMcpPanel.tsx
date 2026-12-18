@@ -85,7 +85,7 @@ export function AuthorMcpPanel(props: CheckProps) {
   const btn =
     'rounded-lg border border-cyan-400/60 px-3 py-2 text-sm font-semibold text-cyan-100 disabled:opacity-50';
   return (
-    <section className="rounded-2xl border border-slate-600 bg-slate-900 p-4 text-sm text-slate-100">
+    <section data-author-mcp className="rounded-2xl border border-slate-600 bg-slate-900 p-4 text-sm text-slate-100">
       <button
         type="button"
         className="w-full text-left font-semibold"

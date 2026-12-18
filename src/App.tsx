@@ -2068,6 +2068,7 @@ function StudioApp() {
         onLogin={auth.login}
         onRegister={auth.register}
         onLoginWithGoogle={auth.loginWithGoogle}
+        onRetryGoogle={auth.retryGoogle}
         onContinueAsGuest={auth.continueAsGuest}
         onClearError={auth.clearError}
         error={auth.error}
