@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { Book, Section } from '../types';
+import { PanelTextField } from './PanelTextField';
 import { ScenePicker } from './ScenePicker';
 import { useLanguage } from '../i18n/LanguageContext';
 import { appendSceneTexts, readSceneTextFile, readSceneTexts, setSceneText, type SceneText } from '../utils/sceneImport';
@@ -84,16 +85,13 @@ export function SceneTextPanel({ book, section, editable, canImport, canManageCh
   }
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3.5 space-y-3 text-slate-100 text-xs" aria-label={label}>
+    <section data-scene-text-panel className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3.5 space-y-3 text-slate-100 text-xs" aria-label={label}>
       <ScenePicker chapters={book.chapters} section={section} en={en} onSelectSection={onSelectSection} />
       {section && (
-        <label className="block font-bold">{label}
-          <textarea value={summary} rows={9} readOnly={!editable} spellCheck={false}
-            className="mt-2 block w-full resize-y rounded-xl border border-slate-700 p-2.5 bg-slate-950 text-sm font-normal leading-relaxed text-slate-100"
-            onChange={e => {
-              if (editable) onUpdateBook(setSceneText(book, section.chapterId, section.id, e.target.value));
-            }} />
-        </label>
+        <PanelTextField label={label} en={en} value={summary} readOnly={!editable} spellCheck={false}
+          onChange={e => {
+            if (editable) onUpdateBook(setSceneText(book, section.chapterId, section.id, e.target.value));
+          }} />
       )}
       {allowed && <>
         <label className="block space-y-2">

@@ -2305,3 +2305,86 @@ html[data-header-collapsed='true'] {
 .app-shell-root aside:is(.fixed, .sticky)[class*="bg-slate-950/"] {
   background-color: var(--studio-nav-base);
 }
+
+/* Книга і текст — залишаємо місце для читання у вкладці сцени. */
+.nova-char-panel [data-panel-tab="scene"] {
+  padding-inline: 12px;
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  overscroll-behavior-y: contain;
+}
+.nova-char-panel [data-world-setting-panel] :is(summary, [data-world-tab], select) {
+  min-height: 44px;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.nova-char-panel [data-world-setting-panel] summary { padding-block: 10px; }
+.nova-char-panel [data-world-setting-panel] [data-world-tab] { font-size: .875rem; }
+[data-theme="light"] .nova-char-panel :is([data-world-tab][aria-pressed="true"], .nova-panel-field button) {
+  color: #065f46;
+}
+[data-theme="light"] .nova-char-panel [data-world-setting-panel] p.text-slate-400 { color: #475569; }
+.nova-char-panel [data-world-setting-panel] p {
+  font-size: .875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.nova-char-panel .nova-panel-field textarea.border {
+  height: clamp(12rem, 30svh, 18rem);
+  min-height: 10rem;
+  padding: .625rem .75rem;
+  resize: vertical;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.6;
+  scroll-margin-block: 4rem;
+  box-shadow: none;
+}
+.nova-char-panel .nova-panel-field textarea.border[rows="2"] {
+  height: 4.625rem;
+  min-height: 4.625rem;
+}
+.nova-panel-field textarea:focus {
+  outline: 2px solid var(--sun-acc, #0d9488);
+  outline-offset: 1px;
+}
+.nova-panel-reader {
+  margin: auto;
+  width: min(100%, 48rem);
+  height: min(100dvh, 54rem);
+  max-width: 100%;
+  max-height: 100dvh;
+  background: var(--studio-surface-base, #0f172a);
+  border-radius: 16px;
+  padding: max(.625rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(.75rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+.nova-panel-reader[open] { display: flex; flex-direction: column; overflow: hidden; }
+.nova-panel-reader::backdrop { background: rgb(2 6 23 / .65); }
+.nova-panel-reader article {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 1rem 4px;
+  font-size: 1.125rem;
+  line-height: 1.7;
+  font-weight: 400;
+  user-select: text;
+}
+@media (max-width: 767px) {
+  .nova-char-panel [data-panel-tab="scene"] {
+    padding-inline: max(5px, env(safe-area-inset-left)) max(5px, env(safe-area-inset-right));
+  }
+  .nova-char-panel :is([data-world-setting-panel], [data-scene-text-panel]) {
+    padding-inline: 8px;
+  }
+  .nova-panel-reader {
+    height: 100dvh;
+    width: 100%;
+    border-radius: 0;
+  }
+}

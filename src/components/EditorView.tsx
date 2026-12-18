@@ -417,6 +417,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const [participantsUnpinned, setParticipantsUnpinned] = usePersistentState<boolean>('nova_editor_participantsUnpinned', false);
   const [translationDetached, setTranslationDetached] = usePersistentState<boolean>('nova_editor_translationDetached', false);
   const [rightPanelWidth, setRightPanelWidth] = usePersistentState<number>('nova_editor_rightPanelWidth', 420);
+  // Earlier builds persisted 420 even when the handle was never dragged.
+  const [autoPanelWidth, setAutoPanelWidth] = useState(() => !rightPanelWidth || rightPanelWidth === 420);
 
   // Додаткові AI-поля, які викликаються правим кліком по задньому полю
   // редактора (дублюють функції розділу «AI Редактор»).
@@ -5885,7 +5887,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       {/* RIGHT PANEL: CHARACTERS & SCENE WORKSPACE ("персонажі з права альбомного перегляду сайту") */}
       {showRightPanel && (
         <aside
-          style={{ '--panel-w': `${rightPanelWidth}px`, ...sunVars } as React.CSSProperties}
+          style={{ '--panel-w': autoPanelWidth ? 'clamp(420px, 38vw, 560px)' : `${rightPanelWidth}px`, ...sunVars } as React.CSSProperties}
           className="nova-char-panel w-full bg-slate-950/95 backdrop-blur-xl border-l border-slate-800 flex flex-col shrink-0 absolute lg:relative right-0 z-30 lg:z-auto h-full max-h-full"
         >
           {/* Ручка зміни ширини панелі (тягнути вправо-вліво) */}
@@ -5893,19 +5895,22 @@ export const EditorView: React.FC<EditorViewProps> = ({
             onPointerDown={(e) => {
               e.preventDefault();
               const startX = e.clientX;
-              const startW = rightPanelWidth;
+              const startW = e.currentTarget.closest('aside')?.offsetWidth ?? 420;
               const onMove = (ev: PointerEvent) => {
                 const delta = startX - ev.clientX;
-                setRightPanelWidth(Math.min(760, Math.max(280, startW + delta)));
+                setAutoPanelWidth(false);
+                setRightPanelWidth(Math.min(760, Math.max(280, Math.round(startW + delta))));
               };
               const onUp = () => {
                 window.removeEventListener('pointermove', onMove);
                 window.removeEventListener('pointerup', onUp);
+                window.removeEventListener('pointercancel', onUp);
               };
               window.addEventListener('pointermove', onMove);
               window.addEventListener('pointerup', onUp);
+              window.addEventListener('pointercancel', onUp);
             }}
-            className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:[background-color:var(--sun-acc-40)] z-20 hidden lg:block"
+            className="absolute left-0 top-0 bottom-0 touch-none w-1.5 cursor-ew-resize hover:[background-color:var(--sun-acc-40)] z-20 hidden lg:block"
             title="Змінити ширину панелі"
           />
           
@@ -6004,7 +6009,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
           </div>
 
           {/* Tab Content Body */}
-          <div ref={panelScrollRef} className="flex-1 min-w-0 overflow-y-auto p-4 space-y-4 text-xs">
+          <div ref={panelScrollRef} data-panel-tab={rightPanelTab} className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 space-y-4 text-xs">
             {rightPanelTab === 'atlas' && (
               <BookAtlas key={book.id} book={book} en={uiLang === 'en'} current={activeSection?.id}
                 onOpen={(chapterId, sectionId) => {
@@ -6157,7 +6162,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                 {/* Хто в сцені (Т2.3 В2): герої розділу з портретами з бібліотеки
                     ілюстрацій і ілюстрації сцени — з ядра; без ядра не показується. */}
                 <SceneVisualsPanel bookId={book.id} sectionId={activeSection?.id} refreshKey={rightPanelTab} />
-                <WorldSettingPanel book={book} onUpdateBook={onUpdateBook} chapterId={activeChapter?.id} sectionId={activeSection?.id}
+                <WorldSettingPanel readingLayout book={book} onUpdateBook={onUpdateBook} chapterId={activeChapter?.id} sectionId={activeSection?.id}
                   actor={authUserId || undefined} readOnly={isReader}
                   onDiscuss={onDiscussInChat}
                   onInsertAtCursor={text=>{if(!isReader) uaEditor?.chain().focus().insertContent(markerSnippetToNodes(text)).run();}}/>

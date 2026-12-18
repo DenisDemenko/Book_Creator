@@ -29,9 +29,15 @@ async function make(width:number,theme='dark',wizard=false){
  const ctx=await browser.createBrowserContext(),p=await ctx.newPage();await p.setViewport({width,height:1100});await p.setExtraHTTPHeaders({'x-test-user':'writer'});
  p.on('pageerror',e=>errors.push(String(e)));await p.setRequestInterception(true);
  p.on('request',r=>{const u=new URL(r.url());if(u.origin===h.origin||['data:','blob:'].includes(u.protocol))void r.continue();else void r.abort();});
- await p.evaluateOnNewDocument((b,t)=>{localStorage.setItem('nova_glass_book',JSON.stringify(b));localStorage.setItem('nova_glass_user_role','writer');localStorage.setItem('nova_theme',t);localStorage.setItem('nova_guest_dismissed_login','1');localStorage.setItem('nova_tour_disabled_writer','1');localStorage.setItem('nova_tour_disabled_anon','1');localStorage.setItem('nova_editor_showRightPanel','true');localStorage.setItem('nova_editor_rightPanelTab',JSON.stringify('scene'));},book,theme);
+ await p.evaluateOnNewDocument((b,t)=>{localStorage.setItem('nova_glass_book',JSON.stringify(b));localStorage.setItem('nova_glass_user_role','writer');localStorage.setItem('nova_theme',t);localStorage.setItem('nova_guest_dismissed_login','1');localStorage.setItem('nova_tour_disabled_writer','1');localStorage.setItem('nova_tour_disabled_anon','1');localStorage.setItem('nova_editor_rightPanelTab',JSON.stringify('scene'));},book,theme);
  await p.goto(h.origin+'/studio/?open='+(wizard?'express&wizard=book':'editor'),{waitUntil:'domcontentloaded'});
+ if (!wizard) await expandPanel(p);
  await p.waitForSelector(wizard?'[data-book-wizard]':'[data-world-setting-panel]',{timeout:90000});return p;
+}
+async function expandPanel(p:Page) {
+ await p.waitForSelector('[data-right-panel-expand]', {visible:true,timeout:90000});
+ await p.click('[data-right-panel-expand]');
+ await p.waitForSelector('[data-world-setting-panel]');
 }
 async function fill(p:Page,s:string,t:string){await p.waitForSelector(s);await p.focus(s);await p.keyboard.down('Control');await p.keyboard.press('A');await p.keyboard.up('Control');await p.type(s,t);}
 async function button(p:Page,t:string){await p.waitForFunction(t=>Array.from(document.querySelectorAll('button')).some(e=>e.textContent?.trim()===t&&!e.disabled),{},t);for(const b of await p.$$('button'))if(await b.evaluate(e=>e.textContent?.trim())===t&&!await b.evaluate(e=>e.disabled)){await b.click();return;}throw new Error(t);}
@@ -44,6 +50,7 @@ try{
  check('real editor accept displays permanent editorial badge',await p.$eval('[data-ai-generated]',e=>e.textContent?.includes('прийнято автором')));
  await save(p);await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('[data-ai-generated]',{timeout:45000});
  check('accepted origin survives actual IndexedDB save and page reload',!!await p.$('[data-ai-generated]'));
+ await expandPanel(p);
  await p.click('[data-world-setting-panel] > summary');
  await fill(p,'[data-world-setting-panel] [name=world-name]','Острів');
  await fill(p,'[data-world-setting-panel] [name=world-description]','Кам’яна вежа на зеленому схилі.');
@@ -94,6 +101,30 @@ try{
  const saved=h.store.getDraft(draftId!);check('world persists in wizard with stable navigation key',saved?.payload.storyWorld?.rules==='Час іде вперед.'&&saved.payload.stepKey==='model');
  await mobile.close();
  const light=await make(1440,'light');await light.click('[data-world-setting-panel] > summary');await shot(light,'editor-world-desktop-light');await light.close();
+ const phone=await make(390,'light');
+ await phone.setViewport({width:390,height:844,hasTouch:true});
+ await phone.click('[data-world-setting-panel] > summary');
+ const era='[data-world-setting-panel] textarea[name=world-era]';
+ const sample='Подорож через гори. '.repeat(40);
+ await phone.focus(era);
+ await phone.keyboard.down('Control');
+ await phone.keyboard.press('A');
+ await phone.keyboard.up('Control');
+ await phone.keyboard.sendCharacter(sample);
+ check('mobile era wraps and scrolls like history',await phone.$eval(era,el=>{
+   const history=document.querySelector('[name=world-history]')!;
+   return el.clientWidth>=innerWidth-48 && el.clientHeight>=180 && el.clientHeight===history.clientHeight &&
+     el.scrollWidth<=el.clientWidth && el.scrollHeight>el.clientHeight;
+ }));
+ const openReader='[data-world-fields] .nova-panel-field:has([name=world-era]) button[aria-haspopup=dialog]';
+ await phone.waitForSelector(openReader);
+ await phone.tap(openReader);
+ await phone.waitForSelector('dialog[open] article');
+ check('reader shows all the text without focusing an editable field',await phone.$eval('dialog[open] article',(el,text)=>
+   el.textContent===text && !document.activeElement?.matches('textarea,input') && el.scrollHeight>el.clientHeight,sample));
+ await phone.tap('dialog[open] button');
+ check('reader preserves field contents',await phone.$eval(era,(el,text)=>(el as HTMLTextAreaElement).value===text,sample));
+ await phone.close();
  check('browser has no JavaScript errors',errors.length===0);
  await fs.writeFile(path.join(art,'report.json'),JSON.stringify({mode:'Real App/CSS + SQLite/media/routes; identity and AI provider fixtures',productionAcceptance:false,checks,shots,errors},null,2));
  console.log('Підсумок: '+checks.length+' перевірок, '+shots.length+' екрани.');

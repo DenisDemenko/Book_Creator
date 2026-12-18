@@ -7,7 +7,7 @@ import {WORLD_FIELDS,LOCATION_FIELDS,SETTING_FIELDS,type WorldBase} from '../../
 import {worldProse,insertWorldDescription} from '../utils/storyWorld';
 import {acceptAiOrigin} from '../../shared/aiTextOrigin';
 import {wizardApi} from '../utils/expressDraftSession';
-export function WorldSettingPanel({book,onUpdateBook,chapterId,sectionId,actor,readOnly=false,onInsertAtCursor,onDiscuss,initialAssetId,onReveal}:{book:Book;onUpdateBook:(book:Book)=>void;chapterId?:string;sectionId?:string;actor?:string;readOnly?:boolean;onInsertAtCursor?:(text:string)=>void;onDiscuss?:(text:string,where:string)=>void;initialAssetId?:string;onReveal?:(chapterId:string,sectionId:string,text:string)=>void}){
+export function WorldSettingPanel({book,onUpdateBook,chapterId,sectionId,actor,readingLayout=false,readOnly=false,onInsertAtCursor,onDiscuss,initialAssetId,onReveal}:{book:Book;onUpdateBook:(book:Book)=>void;chapterId?:string;sectionId?:string;actor?:string;readingLayout?:boolean;readOnly?:boolean;onInsertAtCursor?:(text:string)=>void;onDiscuss?:(text:string,where:string)=>void;initialAssetId?:string;onReveal?:(chapterId:string,sectionId:string,text:string)=>void}){
  const {lang}=useLanguage(),en=lang==='en';const tr=(uk:string,eng:string)=>en?eng:uk;
  const live=useRef(book);live.current=book;
  const [kind,setKind]=useState<'world'|'location'|'setting'>('world'),[locationId,setLocationId]=useState(book.storyLocations?.[0]?.id||'');
@@ -44,7 +44,7 @@ export function WorldSettingPanel({book,onUpdateBook,chapterId,sectionId,actor,r
   {(kind!=='location'||location)&& (kind!=='setting'||section)?<>
    {kind==='setting'&&<label className="block text-xs">{tr('Пов’язана локація','Linked location')}<select aria-label="Scene location" value={section?.setting?.locationId||''} onChange={e=>patch({locationId:e.target.value})} className="bg-slate-950 p-2 w-full rounded-xl"><option value="">—</option>{book.storyLocations?.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
    {kind==='setting'&&section?.setting?.locationId&&<p className="text-xs text-slate-400 whitespace-pre-wrap">{book.storyLocations?.find(l=>l.id===section.setting?.locationId)?.description}</p>}
-   <WorldFields value={value} fields={kind==='world'?WORLD_FIELDS:kind==='location'?LOCATION_FIELDS:SETTING_FIELDS} onChange={patch}/>
+   <WorldFields readingLayout={readingLayout} key={kind==='location'?kind+locationId:kind} value={value} fields={kind==='world'?WORLD_FIELDS:kind==='location'?LOCATION_FIELDS:SETTING_FIELDS} onChange={patch}/>
    {value?.descriptionOrigin&&<p className="text-xs text-teal-400">{tr('Згенеровано ШІ · прийнято автором','AI generated · accepted by author')}</p>}
    <WorldPhotoAnalysis key={kind+':'+(value?.id||'new')} target={kind} bookId={book.id} sectionId={kind==='setting'?section?.id:undefined} initialAssetId={initialAssetId}
     snapshotKey={JSON.stringify({value,section:kind==='setting'?section?.id:null})}
