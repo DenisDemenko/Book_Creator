@@ -184,7 +184,7 @@ export type FurnitureElectronicsController = 'esp32' | 'arduino';
 
 /** Повна картка виробу. */
 export interface FurnitureProduct {
-  constructorSource?: {id:string;revision:number;subject:string;tariffVersion:number;quote:any;bom:any[];quantities:Record<string,number>;commercial:Record<string,any>};
+  constructorSource?: {id:string;revision:number;subject:string;tariffVersion:number;quote:any;bom:any[];quantities:Record<string,number>;commercial:Record<string,any>;engineering?:{status:string;sourceHash:string;pages?:number;manufacturingStatus?:string;warnings:string[];files:{name:string;sizeBytes:number;sha256:string;visibility:string}[]}};
   id: string;
   /** Артикул — він же джерело `externalId` мосту (стабільна пара). */
   sku: string;
@@ -577,6 +577,7 @@ export const MAX_GALLERY_VIDEOS = 2;
 export function furniturePublishIssues(p: FurnitureProduct): string[] {
   const issues: string[] = [];
   if(p.constructorSource){if(!p.constructorSource.quote.ready)issues.push('Заповніть і збережіть калькуляцію конструктора.');if(!p.marketplaceCategory)issues.push('Оберіть категорію вітрини.');if(!p.leadTime.trim())issues.push('Вкажіть строк виготовлення.');}
+  if(p.constructorSource?.commercial.pricingMode==='materials-plus-labor')issues.push('Потрібні публічне креслення та затвердження ревізії. Новий цикл публікації ще не підключено.');
   const photoCount = p.media.filter((m) => !isVideoMedia(m)).length;
   const videoCount = p.media.filter((m) => isVideoMedia(m)).length;
   if (!p.name.trim()) issues.push('Немає назви виробу.');

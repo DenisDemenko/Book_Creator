@@ -15,6 +15,7 @@ export function ConstructorCostEditor({
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       }) + " ₴";
+  const materialLabor=c.commercial.pricingMode==="materials-plus-labor";
   const patch = (group: "quantities" | "commercial", key: string, value: any) =>
     change({
       ...product,
@@ -32,6 +33,7 @@ export function ConstructorCostEditor({
         Версія конфігурації {c.revision} · тарифи {c.tariffVersion}.
         Собівартість і виробничі файли бачить лише власник.
       </p>
+      {materialLabor&&<p className="my-3 text-sm font-semibold">Матеріали + робота: виробничі операції включено у відсоток роботи; повторно не нараховуються.</p>}
       <div className="my-4 overflow-auto">
         <table className="w-full text-sm">
           <thead>
@@ -47,14 +49,15 @@ export function ConstructorCostEditor({
               <tr key={r.key} className="border-t border-current/10">
                 <td className="py-2">
                   {r.name}
-                  {!r.tariff && r.quantity !== 0 && (
+                  {r.includedInLabor&&<small className="block opacity-70">Включено у роботу</small>}
+                  {!r.includedInLabor && !r.tariff && r.quantity !== 0 && (
                     <small className="block text-amber-500">
                       Потрібен тариф у калькуляторі витрат
                     </small>
                   )}
                 </td>
                 <td>
-                  {c.bom.find((b) => b.key === r.key)?.quantity === null ? (
+                  {r.includedInLabor ? <span>—</span> : c.bom.find((b) => b.key === r.key)?.quantity === null ? (
                     <input
                       aria-label={"Кількість: " + r.name}
                       className="w-24 rounded bg-white/10 p-2"
@@ -81,7 +84,7 @@ export function ConstructorCostEditor({
                   )}
                 </td>
                 <td>{r.unit}</td>
-                <td>{r.tariff ? money(r.amountMinor) : "—"}</td>
+                <td>{r.includedInLabor ? "Включено" : r.tariff ? money(r.amountMinor) : "—"}</td>
               </tr>
             ))}
           </tbody>
@@ -105,7 +108,7 @@ export function ConstructorCostEditor({
       </label>
       <div className="grid gap-3 sm:grid-cols-3">
         {[
-          ["markupPercent", "Націнка, %", 1],
+          ["markupPercent", materialLabor?"Робота, % від матеріалів":"Націнка, %", 1],
           ["taxPercent", "Податок, %", 1],
           ["overheadMinor", "Накладні, грн", 100],
           ["packagingMinor", "Упаковка, грн", 100],
@@ -140,8 +143,14 @@ export function ConstructorCostEditor({
           onChange={(e) => patch("commercial", "reason", e.target.value)}
         />
       </label>
+      {materialLabor&&<div className="my-3 space-y-1 rounded-xl border border-current/20 p-3">
+        <p>Матеріали та фурнітура: <b>{money(c.quote.materialMinor??0)}</b></p>
+        <p>Робота: <b>{money(c.quote.laborMinor??0)}</b></p>
+        <p className="text-xs opacity-70">Після зміни параметрів натисніть «Перерахувати та зберегти».</p>
+        <p className="text-amber-500 text-sm">Публікація нового типу чернеток потребує готового комплекту креслень та затвердження ревізії.</p>
+      </div>}
       <p className="my-3">
-        Собівартість: <b>{money(c.quote.costMinor)}</b> · Продажна ціна:{" "}
+        {materialLabor?"Матеріали та додаткові витрати:":"Собівартість:"} <b>{money(c.quote.costMinor)}</b> · Продажна ціна:{" "}
         <b>{money(c.quote.sellingMinor)}</b>. Доставка готового виробу
         оплачується окремо.
       </p>
@@ -150,6 +159,13 @@ export function ConstructorCostEditor({
           {i}
         </p>
       ))}
+      {materialLabor&&<section className="my-4 rounded-xl border border-current/20 p-3" aria-label="Інженерна документація товару">
+        <h3 className="font-semibold">Документація ревізії {c.revision}</h3>
+        <p className="text-sm">{c.engineering?.status==='ready'?'Креслення сформовано · '+c.engineering.pages+' арк.':'Комплект креслень ще не готовий'}</p>
+        {c.engineering?.files?.map(f=><div key={f.name} className="flex flex-wrap justify-between gap-2 border-t border-current/10 py-1 text-sm"><span>{f.name}</span><span>{f.visibility==='public-candidate'?'Публічний аркуш (ще приватний)':'Приватний файл'} · {Math.ceil(f.sizeBytes/1024)} КБ</span></div>)}
+        {c.engineering?.warnings?.map(w=><p key={w} className="text-sm text-amber-500">{w}</p>)}
+        <p className="text-xs opacity-70">Завантажте комплект кнопкою нижче. На вітрину буде передано тільки погоджений перший аркуш.</p>
+      </section>}
       <div className="mt-3 flex flex-wrap gap-3">
         <button
           disabled={busy}
@@ -205,7 +221,7 @@ export function ConstructorCostEditor({
             }
           }}
         >
-          Проєкт і SVG для ЧПУ ↓
+          {materialLabor?'Інженерний комплект ZIP ↓':'Проєкт і SVG для ЧПУ ↓'}
         </button>
       </div>
       <p role="status" className="mt-2 text-sm">

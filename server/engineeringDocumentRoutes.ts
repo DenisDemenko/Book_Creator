@@ -1,11 +1,15 @@
 import type {Express} from 'express';
 import {createHash} from 'node:crypto';
+import {resolveSubscription} from './subscriptions';
 import {requireAuth,can} from './auth';
 import {getBook,saveBook,BookRevisionConflict} from './bookStore';
 import {importEngineeringDocument} from '../src/utils/importEngineeringDocument';
 import {parseEngineering,ENGINEERING_LIMIT} from '../src/utils/engineeringHandoff';
 import {hasPermission,canAccessTab} from '../src/utils/rbac';
 import type {UserRole} from '../src/types';
+export function activeEngineeringSubscription(sub:{plan:string;status:string;currentPeriodEnd:string},now=Date.now()){
+ return ['start','pro','ultra','team'].includes(sub.plan)&&sub.status==='active'&&Number.isFinite(Date.parse(sub.currentPeriodEnd))&&Date.parse(sub.currentPeriodEnd)>now;
+}
 export function registerEngineeringDocumentRoutes(app:Express){
  app.post('/api/engineering/documents',requireAuth,async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');
@@ -13,7 +17,12 @@ export function registerEngineeringDocumentRoutes(app:Express){
   const uid='firebaseUid' in user?user.firebaseUid:undefined;
   if(!uid||req.get('X-Engineering-Client')!=='marketplace-v1'||req.get('X-Engineering-Uid')!==uid)return res.status(403).json({error:'Оновіть вхід у Fusion Lab.'});
   const role=user.role as UserRole;
-  if(!hasPermission(role,'canImportBook')||!canAccessTab(role,'editor')||!(await can(user.role,'canEditContent')))return res.status(403).json({error:'Роль не дозволяє створювати редаговані книги.'});
+  // Private import is not a storefront or global editor permission.
+  const existingEditor=hasPermission(role,'canImportBook')&&canAccessTab(role,'editor')&&await can(user.role,'canEditContent');
+  if(role!=='admin'&&role!=='furniture_designer'&&!existingEditor){
+   let eligible=false;try{eligible=activeEngineeringSubscription(await resolveSubscription(user.id));}catch{return res.status(503).json({error:'Не вдалося перевірити підписку.'});}
+   if(!eligible)return res.status(403).json({error:'Для приватного імпорту потрібна активна платна підписка Fusion Lab.'});
+  }
   const {bundle}=req.body??{};
   if(typeof bundle!=='string'||Buffer.byteLength(bundle,'utf8')>ENGINEERING_LIMIT)return res.status(400).json({error:'Некоректний інженерний комплект.'});
   let id='';
