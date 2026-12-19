@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AuthorMcpChecks, type CheckProps } from './AuthorMcpChecks';
 import { API_BASE, apiPath } from '../utils/basePath';
-import { requestKeys, type Key } from '../utils/authorMcpKeys';
+import { requestKeys, type Key, type Connection } from '../utils/authorMcpKeys';
 
 const names: Record<string, string> = {
   create_book: 'Книги',
@@ -9,6 +9,7 @@ const names: Record<string, string> = {
   create_course: 'Курси',
 };
 export function AuthorMcpPanel(props: CheckProps) {
+  const [connections, setConnections] = useState<Connection[]>([]);
   const [checking, setChecking] = useState(false);
   const [keys, setKeys] = useState<Key[]>([]);
   const [tools, setTools] = useState<string[]>([]);
@@ -23,10 +24,28 @@ export function AuthorMcpPanel(props: CheckProps) {
   async function refresh() {
     const data = await requestKeys('GET');
     setKeys(data.keys);
+    setConnections(data.connections ?? []);
     setTools(data.tools);
     setUsage(data.limit ? { count: data.activeCount, limit: data.limit } : undefined);
     setReady(true);
     return data.keys;
+  }
+  async function disconnect(id: string) {
+    setBusy(true);
+    try {
+      const response = await fetch(apiPath('/api/author-mcp/oauth/connections/' + encodeURIComponent(id)), {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'X-Studio-MCP': '1' },
+      });
+      if (response.status !== 204) throw new Error();
+      setConnections((items) => items.filter((item) => item.id !== id));
+      setMessage('ChatGPT від’єднано. Створені чернетки збережено.');
+    } catch {
+      setMessage('Не вдалося від’єднати ChatGPT. Оновіть список і повторіть спробу.');
+    } finally {
+      setBusy(false);
+    }
   }
   async function act(method: 'GET' | 'POST' | 'DELETE', key?: Key) {
     if (busy || checking) return;
@@ -85,7 +104,10 @@ export function AuthorMcpPanel(props: CheckProps) {
   const btn =
     'rounded-lg border border-cyan-400/60 px-3 py-2 text-sm font-semibold text-cyan-100 disabled:opacity-50';
   return (
-    <section data-author-mcp className="rounded-2xl border border-slate-600 bg-slate-900 p-4 text-sm text-slate-100">
+    <section
+      data-author-mcp
+      className="rounded-2xl border border-slate-600 bg-slate-900 p-4 text-sm text-slate-100"
+    >
       <button
         type="button"
         className="w-full text-left font-semibold"
@@ -98,6 +120,7 @@ export function AuthorMcpPanel(props: CheckProps) {
           if (!open) {
             setReady(false);
             setKeys([]);
+            setConnections([]);
             setTools([]);
             setUsage(undefined);
             void act('GET');
@@ -108,6 +131,47 @@ export function AuthorMcpPanel(props: CheckProps) {
       </button>
       {open && (
         <div className="mt-4 space-y-3">
+          <div className="space-y-2 rounded-xl border border-slate-600 p-3">
+            <h3 className="font-bold">ChatGPT · вхід через Studio</h3>
+            <p>
+              Завантажте ZIP і відкрийте плагіни у вебверсії ChatGPT на комп’ютері. Якщо доступно «Add ZIP
+              file», виберіть цей файл. У застосунку iPhone додати власний MCP не можна.
+            </p>
+            <a
+              className="block text-cyan-200 underline"
+              download
+              href={API_BASE + '/FusionLab-Book-Studio.zip'}
+            >
+              Завантажити плагін ChatGPT (ZIP)
+            </a>
+            <a
+              className="inline-block text-cyan-200 underline"
+              href="https://chatgpt.com/plugins"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Відкрити плагіни ChatGPT
+            </a>
+            <p>
+              Якщо є «Add custom MCP server», можна вказати адресу нижче, OAuth і CIMD. Доступність залежить
+              від дозволів ChatGPT. Увійдіть у Studio й підтвердьте доступ. Ключ для ChatGPT не потрібен.
+            </p>
+            {ready && !connections.length && <p>Активних підключень ChatGPT немає.</p>}
+            {connections.map((c) => (
+              <div className="flex flex-wrap items-center justify-between gap-2" key={c.id}>
+                <span>ChatGPT · до {new Date(c.expires).toLocaleString('uk-UA')}</span>
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={busy || checking}
+                  onClick={() => void disconnect(c.id)}
+                >
+                  Від’єднати ChatGPT
+                </button>
+              </div>
+            ))}
+          </div>
+          <h3 className="font-bold">Інші клієнти та перевірка через ключ</h3>
           <p>
             Створюйте чернетки з вашого ШІ-помічника. Ключ дає змогу додавати нові роботи. Читання збережених
             книг і публікація недоступні.

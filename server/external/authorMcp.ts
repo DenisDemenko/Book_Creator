@@ -5,7 +5,9 @@ import { can, requireAuth } from '../auth';
 import { getDb } from '../db';
 import { saveBook, type StoredBook } from '../bookStore';
 import { createCourse } from '../courseStore';
-import { EXTERNAL_LIMITS, requireExternalToken } from './externalApiRoutes';
+import { authenticateMcp, registerOAuth, securitySchemes } from './authorOAuth';
+import { authorConnections } from './authorOAuthStore';
+import { EXTERNAL_LIMITS } from './externalApiRoutes';
 import { createToken, listTokens, publicToken, revokeToken } from './externalApiStore';
 import { definitions, InputError, prepare, type Tool } from './authorContent';
 
@@ -23,6 +25,8 @@ const tools = (Object.keys(definitions) as Tool[]).map((name) => {
     name,
     description: d.description + ' save=false для перегляду, save=true для запису.',
     inputSchema,
+    securitySchemes,
+    _meta: { securitySchemes },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   };
 });
@@ -123,6 +127,7 @@ export function registerAuthorMcp(app: Express, hooks: Hooks = {}) {
     }
     next();
   };
+  registerOAuth(app, allowed, session);
   app.get(
     manage,
     requireAuth,
@@ -132,6 +137,7 @@ export function registerAuthorMcp(app: Express, hooks: Hooks = {}) {
       const keys = active.filter((k) => k.scope === SCOPE).map(publicToken);
       res.json({
         keys,
+        connections: authorConnections(req.principal!.id!),
         tools: (await allowed(req)).map((t) => t.name),
         activeCount: active.length,
         limit: EXTERNAL_LIMITS.maxActiveTokens,
@@ -194,10 +200,9 @@ export function registerAuthorMcp(app: Express, hooks: Hooks = {}) {
       if (req.get('MCP-Protocol-Version') && !versions.includes(req.get('MCP-Protocol-Version')!))
         return void res.status(400).end();
       if (Number(req.get('content-length')) > 524288) return void res.status(413).end();
-      if (!req.get('Authorization')) res.set('WWW-Authenticate', 'Bearer realm="Fusion Lab Studio"');
       next();
     },
-    requireExternalToken(),
+    authenticateMcp,
     guarded(async (req, res) => {
       if (res.locals.mcpSessionOwner && res.locals.mcpSessionOwner !== req.principal?.id)
         return res.status(403).json({ error: 'Ключ не належить поточному автору.' });

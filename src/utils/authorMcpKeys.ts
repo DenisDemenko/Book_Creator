@@ -1,7 +1,14 @@
 import { apiPath } from './basePath';
 
 export type Key = { id: string; prefix: string; createdAt: string };
-type Listing = { keys: Key[]; tools: string[]; activeCount: number; limit: number };
+export type Connection = { id: string; created: number; expires: number };
+type Listing = {
+  connections?: Connection[];
+  keys: Key[];
+  tools: string[];
+  activeCount: number;
+  limit: number;
+};
 type Issued = { token: string; record: Key };
 
 const errors: Record<number, string> = {

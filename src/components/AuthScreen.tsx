@@ -6,6 +6,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import fusionLabStudioBrand from '../assets/fusion-lab-studio-brand.png';
 
 interface AuthScreenProps {
+  mcpLogin?: boolean;
   onLogin: (email: string, password: string) => Promise<boolean>;
   onRegister: (email: string, password: string, name: string) => Promise<boolean>;
   onLoginWithGoogle: () => Promise<boolean>;
@@ -24,6 +25,7 @@ interface AuthScreenProps {
  * користувач або залогінений, або свідомо обрав гостьовий режим.
  */
 export const AuthScreen: React.FC<AuthScreenProps> = ({
+  mcpLogin,
   onLogin,
   onRegister,
   onLoginWithGoogle,
@@ -101,7 +103,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           />
           <h1 className="text-2xl font-bold font-heading mt-1">{t('auth.brandTitle')}</h1>
           <p className="text-sm text-slate-400 mt-2">
-            {mode === 'login' ? t('auth.subtitleLogin') : t('auth.subtitleRegister')}
+            {mcpLogin ? 'Увійдіть у Книга Studio, щоб переглянути дозволи для ChatGPT' : mode === 'login' ? t('auth.subtitleLogin') : t('auth.subtitleRegister')}
           </p>
         </div>
 
@@ -259,13 +261,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl badge-glass hover:border-slate-400/40 text-slate-300 font-semibold text-xs transition-all"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>{t('auth.continueAsGuest')}</span>
+              <span>{mcpLogin ? 'Скасувати підключення' : t('auth.continueAsGuest')}</span>
             </button>
-            <p className="text-[11px] text-slate-500 mt-2.5 leading-relaxed text-center">
+            {!mcpLogin && <p className="text-[11px] text-slate-500 mt-2.5 leading-relaxed text-center">
               {t('auth.guestNote1')}
               <br />
               {t('auth.guestNote2')}
-            </p>
+            </p>}
           </div>
         </div>
 
