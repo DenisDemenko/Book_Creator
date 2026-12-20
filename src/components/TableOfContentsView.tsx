@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { Book, Chapter, TOCConfig, TOCLeaderStyle, TOCNumberingStyle } from '../types';
 import { computeTableOfContents, getLeaderSymbol } from '../utils/helpers';
+import { frontPages, TocPageEditor, type TocTarget } from './TocPageEditor';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface TableOfContentsViewProps {
@@ -39,9 +40,8 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
 }) => {
   const { t, lang } = useLanguage();
   const [copied, setCopied] = useState(false);
-  const [editingItemId, setEditingItemId] = useState<string | null>(null);
-  const [editTitleValue, setEditTitleValue] = useState<string>('');
-
+  const [editing, setEditing] = useState<TocTarget | null>(null);
+  const say = (uk: string, en: string) => lang === 'en' ? en : uk;
   const layout = book.layoutConfig;
   const tocConfig: TOCConfig = layout.tocConfig || {
     leaderStyle: 'dots',
@@ -68,35 +68,39 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
     });
   };
 
-  // Keyboard inline rename of chapter / section
-  const handleStartEditing = (id: string, currentTitle: string) => {
-    setEditingItemId(id);
-    setEditTitleValue(currentTitle);
-  };
-
-  const handleSaveInlineEdit = (itemId: string, itemType: 'chapter' | 'section') => {
-    if (!editTitleValue.trim()) {
-      setEditingItemId(null);
-      return;
+  const sectionCount = book.chapters.reduce((sum, c) => sum + c.sections.length, 0);
+  function open(target: TocTarget) {
+    if (target.type !== 'frontmatter' && onNavigateToSection) {
+      const sectionId = target.type === 'section' ? target.sectionId :
+        book.chapters.find(c => c.id === target.chapterId)?.sections[0]?.id;
+      if (sectionId) {
+        onNavigateToSection(target.chapterId, sectionId);
+        return;
+      }
     }
+    setEditing(target);
+  }
 
-    if (itemType === 'chapter') {
-      const updatedChapters = book.chapters.map(c => 
-        c.id === itemId ? { ...c, title: editTitleValue.trim() } : c
-      );
-      onUpdateBook({ ...book, chapters: updatedChapters });
-    } else {
-      const updatedChapters = book.chapters.map(c => ({
-        ...c,
-        sections: c.sections.map(s => 
-          s.id === itemId ? { ...s, title: editTitleValue.trim() } : s
-        ),
-      }));
-      onUpdateBook({ ...book, chapters: updatedChapters });
-    }
-
-    setEditingItemId(null);
-  };
+  function row(target: TocTarget, label: string, title: string) {
+    const key = target.type === 'frontmatter' ? target.page.id :
+      target.type === 'chapter' ? target.chapterId : target.sectionId;
+    return <div key={target.type + key} className={`flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900 text-xs ${target.type === 'section' ? 'ml-4 border-l-2 border-l-cyan-500' : ''}`}>
+      <button type="button" className="toc-open flex min-w-0 flex-1 items-center gap-2 rounded-lg p-2.5 text-left text-cyan-200 hover:bg-slate-800"
+        aria-label={say('Відкрити', 'Open') + ' · ' + title} onClick={() => open(target)}>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[10px] font-mono text-slate-400">{label}</span>
+          <span className="block font-bold text-white [overflow-wrap:anywhere]">{title}</span>
+        </span>
+        <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className={target.type === 'frontmatter' ? 'font-semibold' : 'hidden xl:inline'}>{say('Відкрити', 'Open')}</span>
+      </button>
+      {target.type !== 'frontmatter' &&
+        <button type="button" aria-label={t('tableOfContents.editBtn') + ' · ' + title}
+          onClick={() => setEditing(target)} className="flex min-h-11 items-center gap-1 px-2 text-cyan-400 hover:underline">
+          <Edit3 className="h-3 w-3" />{t('tableOfContents.editBtn')}
+        </button>}
+    </div>;
+  }
 
   const handleCopyTocText = () => {
     let plainText = `${tocConfig.title}\n===============================\n\n`;
@@ -335,7 +339,7 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
 
           {/* Quick Edit Chapter Titles from Keyboard List */}
           <div className="p-6 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex flex-wrap gap-2 items-center justify-between">
               <span className="flex items-center gap-1.5">
                 <Edit3 className="w-3.5 h-3.5 text-cyan-400" />
                 {t('tableOfContents.quickEditHeading')}
@@ -351,63 +355,26 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
                   {t('tableOfContents.addChapterBtn')}
                 </button>
                 <span className="text-[10px] text-slate-500 font-mono">
-                  {book.chapters.length} {t('tableOfContents.chaptersCountSuffix')}
+                  {say('Глав', 'Chapters')} · {book.chapters.length} / {say('Розділів', 'Sections')} · {sectionCount}
                 </span>
               </span>
             </h3>
 
-            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-[65dvh] overflow-y-auto pr-1">
+              {frontPages.map(page => row({ type: 'frontmatter', page },
+                computedItems.some(i => i.type === 'frontmatter' && i.id === page.id)
+                  ? say('Вступна сторінка', 'Front matter') : say('Поза друкованим змістом', 'Not in printed contents'),
+                page[lang]))}
               {book.chapters.map((chap, cIdx) => (
-                <div key={chap.id} className="relative rounded-xl bg-slate-900 border border-slate-800 text-xs overflow-hidden">
-                  <div className="flex flex-wrap items-center gap-2 pl-2.5 pr-1 text-slate-400 font-mono text-[10px]">
-                    <span className="mr-auto">{t('tableOfContents.chapterLabel', { n: String(cIdx + 1) })}</span>
-                    {editingItemId !== chap.id && onNavigateToSection && chap.sections.length > 0 && (
-                      <button
-                        type="button"
-                        aria-label={(lang === 'en' ? 'Open' : 'Відкрити') + ' · ' + chap.title}
-                        onClick={() => onNavigateToSection(chap.id, chap.sections[0].id)}
-                        className="toc-open flex min-h-11 items-center gap-1 rounded-lg px-2 font-sans font-bold text-xs text-cyan-200 after:absolute after:inset-0 after:content-['']"
-                      >
-                        <BookOpen className="w-4 h-4" aria-hidden="true" />
-                        {lang === 'en' ? 'Open' : 'Відкрити'}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleStartEditing(chap.id, chap.title)}
-                      className="relative z-10 min-h-11 px-1 text-cyan-400 hover:underline flex items-center gap-1"
-                    >
-                      <Edit3 className="w-3 h-3" />
-                      {t('tableOfContents.editBtn')}
-                    </button>
-                  </div>
-
-                  {editingItemId === chap.id ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        autoFocus
-                        value={editTitleValue}
-                        onChange={(e) => setEditTitleValue(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleSaveInlineEdit(chap.id, 'chapter');
-                          if (e.key === 'Escape') setEditingItemId(null);
-                        }}
-                        className="min-w-0 flex-1 p-1.5 rounded-lg bg-slate-950 border border-cyan-400 text-xs text-white"
-                      />
-                      <button
-                        onClick={() => handleSaveInlineEdit(chap.id, 'chapter')}
-                        className="px-2 py-1 rounded-lg bg-cyan-600 text-slate-950 font-bold text-[10px]"
-                      >
-                        ✓
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="px-2.5 pb-2.5 font-bold text-white break-words">{chap.title}</div>
-                  )}
-                </div>
+                <React.Fragment key={chap.id}>
+                  {row({ type: 'chapter', chapterId: chap.id },
+                    t('tableOfContents.chapterLabel', { n: String(cIdx + 1) }), chap.title)}
+                  {chap.sections.map((sec, sIdx) => row({ type: 'section', chapterId: chap.id, sectionId: sec.id },
+                    say('Розділ', 'Section') + ' ' + (cIdx + 1) + '.' + (sIdx + 1), sec.title || say('Без назви', 'Untitled')))}
+                </React.Fragment>
               ))}
             </div>
+            {editing && <TocPageEditor book={book} target={editing} onApply={onUpdateBook} onDismiss={() => setEditing(null)} />}
           </div>
 
         </div>
@@ -438,22 +405,26 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
                 {/* Items list */}
                 <div className="space-y-2.5 text-xs leading-relaxed">
                   {computedItems.map((item) => (
-                    <div
-                      key={item.id}
+                    <button
+                      type="button"
+                      key={item.type + ':' + item.chapterIndex + ':' + item.id}
                       onClick={() => {
-                        if (item.type === 'chapter' && onNavigateToSection) {
-                          const chap = book.chapters.find(c => c.id === item.id);
-                          if (chap && chap.sections[0]) {
-                            onNavigateToSection(chap.id, chap.sections[0].id);
-                          }
+                        if (item.type === 'frontmatter') {
+                          const page = frontPages.find(p => p.id === item.id);
+                          if (page) open({ type: 'frontmatter', page });
+                        } else if (item.type === 'chapter') {
+                          open({ type: 'chapter', chapterId: item.id });
+                        } else if (item.type === 'section' && item.chapterIndex) {
+                          const chapter = book.chapters[item.chapterIndex - 1];
+                          if (chapter) open({ type: 'section', chapterId: chapter.id, sectionId: item.id });
                         }
                       }}
-                      className={`flex items-baseline justify-between group cursor-pointer hover:text-cyan-800 transition-colors ${
+                      className={`flex w-full text-left items-baseline justify-between group cursor-pointer hover:text-cyan-800 transition-colors ${
                         item.type === 'section' ? 'pl-5 text-slate-700 text-[11px]' : 'font-bold text-slate-950'
                       }`}
                     >
                       {/* Title & Prefix */}
-                      <span className="shrink-0 flex items-center gap-2">
+                      <span className="min-w-0 flex items-center gap-2 [overflow-wrap:anywhere]">
                         {item.displayNumber && (
                           <span className="font-mono text-slate-600 font-semibold">{item.displayNumber}.</span>
                         )}
@@ -461,7 +432,7 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
                       </span>
 
                       {/* Dynamic Leader line (dots / dashes / waves / solid line) */}
-                      <span className="flex-1 mx-2 overflow-hidden text-slate-400 select-none whitespace-nowrap text-[10px] font-mono leading-none tracking-widest text-center">
+                      <span aria-hidden="true" className="flex-1 mx-2 overflow-hidden text-slate-400 select-none whitespace-nowrap text-[10px] font-mono leading-none tracking-widest text-center">
                         {getLeaderSymbol(tocConfig.leaderStyle)}
                       </span>
 
@@ -469,7 +440,7 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
                       <span className="shrink-0 font-mono font-bold text-slate-900">
                         {item.pageNumber ?? '—'}
                       </span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
