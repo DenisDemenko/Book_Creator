@@ -1,3 +1,4 @@
+import type { CourseExtras } from '../shared/courseFiles';
 import type { InstructionListingOrigin } from '../shared/instructionListing';
 import type { StoryWorld, StoryLocation, SceneSetting } from '../shared/storyWorld';
 export type NavigationTab =
@@ -504,7 +505,7 @@ export interface CourseAssignment {
   estimateMin?: number;
 }
 
-export interface CourseLessonV2 {
+export interface CourseLessonV2 extends CourseExtras {
   id: string;
   title: string;
   goal?: string;
@@ -516,7 +517,7 @@ export interface CourseLessonV2 {
   durationMin?: number;
 }
 
-export interface CourseModuleV2 {
+export interface CourseModuleV2 extends CourseExtras {
   id: string;
   title: string;
   summary?: string;
@@ -539,7 +540,7 @@ export interface CourseOriginV2 {
   ai?: { calls: number; costUsd: number };
 }
 
-export interface CourseV2 {
+export interface CourseV2 extends CourseExtras {
   id: string;
   ownerId: string;
   status: CourseStatusV2;

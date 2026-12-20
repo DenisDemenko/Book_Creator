@@ -11,6 +11,8 @@
  * чужого курсу — зайва інформація для того, кому він недоступний.
  */
 
+import { registerCourseFiles } from './courseFiles';
+import { getDb } from './db';
 import type { Express } from 'express';
 import { can, requireAuth, requirePermission } from './auth';
 import { latestModerationFor, submitForModeration } from './moderationStore';
@@ -92,6 +94,10 @@ function publishProblems(course: Course, categories: Array<{ slug: string }>): s
 }
 
 export function registerCourseRoutes(app: Express, deps: CourseRoutesDeps = {}): void {
+  registerCourseFiles(app, getDb, requireAuth, async (req, id) => {
+    const course = getCourse(id);
+    return course ? accessTo(deps, req.principal!, course) : 'none';
+  });
   /** Список курсів: автор бачить свої, адміністратор — усі; учасник — ще й спільні (`shared`). */
   app.get('/api/courses', requireAuth, async (req, res) => {
     try {

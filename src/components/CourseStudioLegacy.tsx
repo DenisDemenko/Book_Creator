@@ -1,3 +1,4 @@
+import { MaterialPanel, FullCoursePDF, copyCourseMaterials } from './CourseMaterials';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Plus,
@@ -556,7 +557,8 @@ export const CourseStudioView: React.FC<{
       throw new Error('Курс опублікований або на модерації. Спершу зніміть його з публікації, потім переносьте.');
     }
     const now = new Date().toISOString();
-    const priv: CourseV2 = { ...course, id: privateCourseId(), ownerId: 'local', updatedAt: now, privateStore: { storeId: store.id } };
+    const priv: CourseV2 = { ...structuredClone(course), id: privateCourseId(), ownerId: 'local', updatedAt: now, privateStore: { storeId: store.id } };
+    await copyCourseMaterials(course, priv);
     await writePrivateCourse(store.id, priv);
     const cloudId = course.id;
     setCourse(priv);
@@ -579,12 +581,18 @@ export const CourseStudioView: React.FC<{
     let created: CourseV2;
     try {
       created = (await api<{ course: CourseV2 }>('/api/courses', { method: 'POST', body: JSON.stringify({ title: course.title || 'Новий курс' }) })).course;
-      const { privateStore: _drop, ...rest } = course;
+      const { privateStore: _drop, ...rest } = structuredClone(course);
+      delete rest.localFiles;
+      for (const module of rest.modules) {
+        delete module.localFiles;
+        for (const lesson of module.lessons) delete lesson.localFiles;
+      }
       const saved = await api<{ course: CourseV2 }>(`/api/courses/${created.id}`, {
         method: 'PUT',
         body: JSON.stringify({ ...rest, id: created.id, ownerId: created.ownerId, status: 'draft', createdAt: created.createdAt }),
       });
       created = saved.course;
+      await copyCourseMaterials(course, created);
     } catch (err) {
       setActivePrivateMaterial('course', privateId);
       throw new Error(`Хмара не прийняла курс: ${(err as Error).message}. Курс лишився на локальному сервері.`);
@@ -1115,6 +1123,7 @@ export const CourseStudioView: React.FC<{
             {access === 'edit' ? L('Співавтор · редагування', 'Co-author · edit') : L('Лише перегляд', 'View only')}
           </span>
         )}
+        <FullCoursePDF key={course.id} course={course} />
         <button
           onClick={() => void saveCourse()}
           disabled={saving || !dirty || access === 'view'}
@@ -1308,6 +1317,7 @@ export const CourseStudioView: React.FC<{
                 rows={4}
                 className={inputCls}
               />
+              <MaterialPanel key={course.id} course={course} item={course} scope={"course"} access={access} onChange={value=>patch(c=>({...c,...value}))} />
               <LinesEditor label="Аудиторія (по одному на рядок)" lines={course.audience} onChange={(audience) => patch((c) => ({ ...c, audience }))} min={1} />
               <LinesEditor label="Результати навчання" lines={course.outcomes} onChange={(outcomes) => patch((c) => ({ ...c, outcomes }))} min={1} />
               {/*
@@ -1443,6 +1453,7 @@ export const CourseStudioView: React.FC<{
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Модуль</h3>
               <input value={selectedModule.title} onChange={(e) => patchModule(selectedModule.id, { title: e.target.value })} placeholder="Назва модуля" className={inputCls} />
               <textarea value={selectedModule.summary ?? ''} onChange={(e) => patchModule(selectedModule.id, { summary: e.target.value })} placeholder="Опис модуля" rows={3} className={inputCls} />
+              <MaterialPanel key={selectedModule.id} course={course} item={selectedModule} scope={JSON.stringify([selectedModule.id])} access={access} onChange={value=>patchModule(selectedModule.id,value)} />
               <div className="flex gap-2">
                 <input value={selectedModule.coverPhotoUrl ?? ''} onChange={(e) => patchModule(selectedModule.id, { coverPhotoUrl: e.target.value })} placeholder="Фото модуля (URL або з медіатеки)" className={inputCls} />
                 {libraryButton((url) => patchModule(selectedModule.id, { coverPhotoUrl: url }))}
@@ -1494,6 +1505,7 @@ export const CourseStudioView: React.FC<{
                 </div>
               )}
               <textarea value={selectedLesson.description ?? ''} onChange={(e) => patchLesson(selectedModule.id, selectedLesson.id, { description: e.target.value })} placeholder="Опис уроку" rows={3} className={inputCls} />
+              <MaterialPanel key={selectedLesson.id} course={course} item={selectedLesson} scope={JSON.stringify([selectedModule.id,selectedLesson.id])} access={access} onChange={value=>patchLesson(selectedModule.id,selectedLesson.id,value)} />
               <LinesEditor label="Зміст уроку" lines={selectedLesson.topics} onChange={(topics) => patchLesson(selectedModule.id, selectedLesson.id, { topics })} />
               <input value={selectedLesson.videoUrl ?? ''} onChange={(e) => patchLesson(selectedModule.id, selectedLesson.id, { videoUrl: e.target.value })} placeholder="Відео уроку (YouTube/Vimeo URL)" className={inputCls} />
               {videoUrlProblem(selectedLesson.videoUrl) && (
