@@ -464,7 +464,7 @@ function renderImageMarkers(text: string, book: Book): string {
 
   return text.replace(
     imageMarkerRegexp(),
-    (full, id: string, caption?: string, wrap?: string, widthMm?: string, heightMm?: string, shape?: string) => {
+    (full, id: string, caption?: string, wrap?: string, widthMm?: string, heightMm?: string, shape?: string, gapMm?: string) => {
       // Розбір і розвʼязання id — спільні з серверною версткою
       // (`utils/imageMarkers.ts`, запис #169): доки правил було два набори,
       // PDF друкував маркер голим текстом, а браузер малював картинку.
@@ -496,6 +496,7 @@ function renderImageMarkers(text: string, book: Book): string {
         }
       }
 
+      if (mode === 'none' && gapMm) figureStyle += `padding-top:${Number(gapMm)}mm;`;
       const imgStyle = `width:100%;height:${heightMm ? `${heightMm}mm` : 'auto'};${heightMm ? 'object-fit:cover;' : ''}display:block;margin:0 auto;`;
 
       return (

@@ -144,5 +144,10 @@ console.log('\nКарта «id маркера → картинка» для ве
   t('порожня книга дає порожню карту', Object.keys(buildMarkerImageMap({})).length === 0);
 }
 
+const moved = '[IMG: piano "" wrap=none width=72mm gap=15.5mm]';
+t('відступ після переміщення', parseImageMarker(moved)?.gapMm === '15.5');
+const row = splitImageMarkers(moved)[0];
+t('відступ для PDF', row.kind === 'image' && row.marker.gapMm === '15.5');
+
 console.log(`\nПідсумок: ${pass} ✓, ${fail} ✗`);
 if (fail > 0) process.exit(1);

@@ -31,11 +31,12 @@ export interface ImageMarker {
   heightMm?: string;
   /** Полігон обтікання, порахований у редакторі: `"0.0% 0.0%, 100.0% 50.0%"`. */
   shape?: string;
+  gapMm?: string;
 }
 
 /** Джерело шаблону маркера — одне для всіх споживачів. */
 const MARKER_SOURCE =
-  '\\[IMG:\\s*([^\\s\\]"]+)\\s*(?:"([^"]*)")?(?:\\s+wrap=(\\w+))?(?:\\s+width=([\\d.]+)mm)?(?:\\s+height=([\\d.]+)mm)?(?:\\s+shape="([^"]*)")?\\]';
+  '\\[IMG:\\s*([^\\s\\]"]+)\\s*(?:"([^"]*)")?(?:\\s+wrap=(\\w+))?(?:\\s+width=([\\d.]+)mm)?(?:\\s+height=([\\d.]+)mm)?(?:\\s+shape="([^"]*)")?(?:\\s+gap=(\\d+(?:\\.\\d+)?)mm)?\\]';
 
 /**
  * Свіжий регулярний вираз із прапорцем `g`.
@@ -65,6 +66,7 @@ export function parseImageMarker(raw: string): ImageMarker | null {
     widthMm: match[4] || undefined,
     heightMm: match[5] || undefined,
     shape: match[6] || undefined,
+    ...(match[7] ? { gapMm: match[7] } : {}),
   };
 }
 
@@ -97,6 +99,7 @@ export function splitImageMarkers(text: string): ImageMarkerSegment[] {
         widthMm: match[4] || undefined,
         heightMm: match[5] || undefined,
         shape: match[6] || undefined,
+        ...(match[7] ? { gapMm: match[7] } : {}),
       },
     });
     last = match.index + match[0].length;

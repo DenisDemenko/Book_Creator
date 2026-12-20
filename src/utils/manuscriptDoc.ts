@@ -123,7 +123,7 @@ function parseInline(text: string): JSONContent[] {
 
 /** Маркер зображення `[IMG: id "підпис" wrap=режим width=Nmm height=Nmm shape="…"]`, якщо абзац складається лише з нього. */
 const IMG_MARKER_RE =
-  /^\[IMG:\s*([^\s\]"]+)\s*(?:"([^"]*)")?(?:\s+wrap=(\w+))?(?:\s+width=([\d.]+)mm)?(?:\s+height=([\d.]+)mm)?(?:\s+shape="([^"]*)")?\]$/;
+  /^\[IMG:\s*([^\s\]"]+)\s*(?:"([^"]*)")?(?:\s+wrap=(\w+))?(?:\s+width=([\d.]+)mm)?(?:\s+height=([\d.]+)mm)?(?:\s+shape="([^"]*)")?(?:\s+gap=(\d+(?:\.\d+)?)mm)?\]$/;
 
 const VALID_WRAP = new Set(['left', 'right', 'none', 'contour']);
 
@@ -159,7 +159,7 @@ function imgMarkerString(attrs: Record<string, any>): string {
   const widthPart = widthMm != null ? ` width=${widthMm}mm` : '';
   const heightPart = heightMm != null ? ` height=${heightMm}mm` : '';
   const shapePart = shape ? ` shape="${shape}"` : '';
-  return `[IMG: ${imageId} "${caption || ''}"${wrapPart}${widthPart}${heightPart}${shapePart}]`;
+  return `[IMG: ${imageId} "${caption || ''}"${wrapPart}${widthPart}${heightPart}${shapePart}${attrs.gapMm ? ` gap=${attrs.gapMm}mm` : ''}]`;
 }
 
 /**
@@ -246,6 +246,7 @@ export function markerStringToTiptapDoc(text: string): JSONContent {
           widthMm: imgMatch[4] ? Number(imgMatch[4]) : null,
           heightMm: imgMatch[5] ? Number(imgMatch[5]) : null,
           shape: imgMatch[6] || null,
+          ...(imgMatch[7] ? { gapMm: Number(imgMatch[7]) } : {}),
         },
       });
       return;

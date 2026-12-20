@@ -351,7 +351,7 @@ export async function renderBookPdf(
    * двох місцях: підписом просто в тексті книги (автор бачить її й без
    * інтерфейсу) і рядком у `notesUk` (автор бачить її ДО завантаження файлу).
    */
-  const drawIllustration = async (ill: { url: string; caption?: string }) => {
+  const drawIllustration = async (ill: { url: string; caption?: string }, gapMm = 0) => {
     const captionText = String(ill.caption || '').trim();
     const label = captionText || ill.url;
     let embedded: Awaited<ReturnType<typeof doc.embedPng>> | null = null;
@@ -405,7 +405,9 @@ export async function renderBookPdf(
     const captionStep = captionSize * 1.3;
     const gap = 8;
     const needed = h + gap + captionLines.length * captionStep + spec.paragraphSpacing;
-    ensure(needed);
+    const before = Math.max(0, Math.min(contentHeight - needed, gapMm * 72 / 25.4));
+    ensure(needed + before);
+    y -= before;
 
     const x = curLeft + (contentWidth - w) / 2;
     page.drawImage(embedded, { x, y: y - h, width: w, height: h });
@@ -417,7 +419,7 @@ export async function renderBookPdf(
     y -= spec.paragraphSpacing;
   };
 
-  const drawMarkerImage = async (marker: { id: string; caption: string }): Promise<void> => {
+  const drawMarkerImage = async (marker: { id: string; caption: string; wrap?: string; gapMm?: string }): Promise<void> => {
     const target = book.markerImages?.[marker.id];
     if (!target) {
       notesUk.push(
@@ -426,7 +428,8 @@ export async function renderBookPdf(
       );
       return;
     }
-    await drawIllustration({ url: target.url, caption: marker.caption || target.caption || '' });
+    await drawIllustration({ url: target.url, caption: marker.caption || target.caption || '' },
+      marker.wrap === 'none' ? Number(marker.gapMm || 0) : 0);
   };
 
   const drawParagraphWithImages = async (paragraph: string, indentFirst: boolean): Promise<void> => {

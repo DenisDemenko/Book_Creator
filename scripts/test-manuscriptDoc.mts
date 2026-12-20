@@ -227,6 +227,10 @@ function main() {
     t('порядок блоків: heading, paragraph, table, sceneDivider, paragraph', doc.content?.map((b) => b.type).join(',') === 'heading,paragraph,table,sceneDivider,paragraph', doc.content?.map((b) => b.type).join(','));
   }
 
+  const score = '[IMG: piano "" wrap=none gap=12.5mm]\n\n[IMG: violin "" wrap=none]';
+  t('відступ нотного рядка зберігається', roundTrip(score) === score);
+  t('редактор читає відступ у мм', markerStringToTiptapDoc(score).content?.[0].attrs?.gapMm === 12.5);
+
   console.log(`\nРезультат: ${passed} пройдено, ${failed} провалено`);
   if (failed > 0) process.exit(1);
 }

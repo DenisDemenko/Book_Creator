@@ -1,3 +1,5 @@
+import { closeHistory } from '@tiptap/pm/history';
+import { NodeSelection } from '@tiptap/pm/state';
 import { assetUrl, assetCssUrl } from '../../utils/assetUrl';
 import React, { useRef, useState } from 'react';
 import { Node, mergeAttributes } from '@tiptap/core';
@@ -110,7 +112,7 @@ interface DragState {
   startHeightMm: number;
 }
 
-const WrappedImageView: React.FC<ReactNodeViewProps> = ({ node, selected, extension, updateAttributes, getPos }) => {
+const WrappedImageView: React.FC<ReactNodeViewProps> = ({ node, editor, selected, extension, updateAttributes, getPos }) => {
   const { imageId, caption, widthMm, heightMm } = node.attrs as {
     imageId: string;
     caption: string;
@@ -127,6 +129,78 @@ const WrappedImageView: React.FC<ReactNodeViewProps> = ({ node, selected, extens
 
   const imgRef = useRef<HTMLImageElement>(null);
   const [, setDrag] = useState<DragState | null>(null);
+
+  // Score rows are centered image atoms. Drag the body to move a row,
+  // reserving the eight handles for resizing. Commit only once for Undo.
+  const moving = useRef<{ pointer: number; start: number; zoom: number } | null>(null);
+  const centered = node.attrs.wrap === 'none' && editor.isEditable;
+  const startMove = (event: React.PointerEvent<HTMLImageElement>) => {
+    if (event.pointerType === "touch" && !selected) return;
+    if (!centered || event.button !== 0 || !event.isPrimary) return;
+    const pos = getPos();
+    if (pos == null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const img = event.currentTarget;
+    const zoom = img.getBoundingClientRect().width / img.offsetWidth || 1;
+    img.setPointerCapture(event.pointerId);
+    moving.current = { pointer: event.pointerId, start: event.clientY, zoom };
+    editor.commands.setNodeSelection(pos);
+  };
+  const previewMove = (event: React.PointerEvent<HTMLImageElement>) => {
+    const drag = moving.current;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const img = event.currentTarget;
+    img.style.transform = `translateY(${(event.clientY - drag.start) / drag.zoom}px)`;
+    img.style.position = 'relative';
+    img.style.zIndex = '10';
+  };
+  const finishMove = (event: React.PointerEvent<HTMLImageElement>) => {
+    const drag = moving.current;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    moving.current = null;
+    const img = event.currentTarget;
+    img.style.transform = img.style.position = img.style.zIndex = '';
+    const dy = event.clientY - drag.start;
+    if (event.type !== 'pointerup' || Math.abs(dy) < 4 || !centered) return;
+    const from = getPos();
+    if (from == null) return;
+    const { state, view } = editor;
+    const original = state.doc.nodeAt(from);
+    if (!original || original.attrs.imageId !== imageId) return;
+    const $from = state.doc.resolve(from);
+    const bounds = img.getBoundingClientRect();
+    const center = bounds.top + bounds.height / 2;
+    const target = center + dy;
+    let insert = from;
+    let crossed = 0;
+    $from.parent.forEach((block, offset) => {
+      const pos = $from.start() + offset;
+      // Tiptap inserts an empty trailing paragraph after the final atom.
+      if (pos > from && block.isTextblock && block.content.size === 0 && pos + block.nodeSize === $from.end()) return;
+      if (pos === from || (pos < from) !== (dy < 0)) return;
+      const dom = view.nodeDOM(pos);
+      if (!(dom instanceof HTMLElement)) return;
+      const rect = (dom.querySelector('[data-node-view-wrapper]') ?? dom).getBoundingClientRect();
+      const mid = rect.top + rect.height / 2;
+      if (dy < 0 ? target > mid : target < mid) return;
+      insert = dy < 0 ? Math.min(insert, pos) : Math.max(insert, pos + block.nodeSize);
+      crossed = dy < 0 ? dy : Math.max(crossed, mid - center);
+    });
+    const base = insert === from ? Number(original.attrs.gapMm || 0) : 0;
+    const gap = Math.min(250, Math.max(0, base + (dy - crossed) / drag.zoom / PX_PER_MM));
+    const attrs = { ...original.attrs, gapMm: Math.round(gap * 10) / 10 || null };
+    const tr = state.tr;
+    if (insert === from) {
+      tr.setNodeMarkup(from, undefined, attrs);
+    } else {
+      tr.delete(from, from + original.nodeSize);
+      insert = tr.mapping.map(insert);
+      tr.insert(insert, original.type.create(attrs, original.content, original.marks));
+    }
+    tr.setSelection(NodeSelection.create(tr.doc, insert));
+    view.dispatch(closeHistory(tr));
+  };
 
   const beginDrag = (handle: HandleId) => (e: React.PointerEvent) => {
     e.preventDefault();
@@ -196,9 +270,16 @@ const WrappedImageView: React.FC<ReactNodeViewProps> = ({ node, selected, extens
       {url ? (
         <img
           ref={imgRef}
+          onPointerDown={startMove}
+          onPointerMove={previewMove}
+          onPointerUp={finishMove}
+          onPointerCancel={finishMove}
+          onLostPointerCapture={finishMove}
           src={url}
           alt={caption || ''}
           style={{
+            cursor: centered ? 'grab' : undefined,
+            touchAction: centered && selected ? 'pan-x pinch-zoom' : undefined,
             width: '100%',
             height: heightMm ? `${heightMm}mm` : 'auto',
             objectFit: heightMm ? 'cover' : undefined,
@@ -255,6 +336,7 @@ export const WrappedImageNode = Node.create<WrappedImageOptions>({
       wrap: { default: 'left' },
       widthMm: { default: null },
       heightMm: { default: null },
+      gapMm: { default: null },
       /** Полігон обтікання по контуру у відсотках («x% y%, x% y%, …») — рахується з пікселів фото один раз і зберігається в маркері. */
       shape: { default: null },
     };
@@ -280,7 +362,8 @@ export const WrappedImageNode = Node.create<WrappedImageOptions>({
         return {
           'data-wrapped-image': '',
           'data-wrap': wrap,
-          style: outerFigureStyle(wrap, widthMm, url, node.attrs.shape as string | null),
+          style: outerFigureStyle(wrap, widthMm, url, node.attrs.shape as string | null) +
+            (wrap === 'none' && node.attrs.gapMm ? `padding-top:${Number(node.attrs.gapMm)}mm;` : ''),
         };
       },
     });
