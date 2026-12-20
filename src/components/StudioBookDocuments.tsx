@@ -12,7 +12,7 @@ function Cover({id,title}:{id:string;title:string}){
   if(failed)return <span className="flex h-16 w-12 shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-900 text-lg font-bold text-slate-600">{(title||'?').trim().charAt(0).toLocaleUpperCase()}</span>;
   return <img src={`/api/public/books/${encodeURIComponent(id)}/cover`} alt="" loading="lazy" onError={()=>setFailed(true)} className="h-16 w-12 shrink-0 rounded border border-slate-700 bg-slate-900 object-cover" />;
 }
-export function StudioBookDocuments({books,userId,onOpen,onCreate,onDelete,opening}:{books:Summary[];userId:string|null;onOpen:(id:string)=>void;onCreate:()=>void;onDelete?:(b:{id:string;title:string})=>void;opening:string|null}){
+export function StudioBookDocuments({onScore,books,userId,onOpen,onCreate,onDelete,opening}:{onScore:(s:import('../utils/scoreParts').Sheet)=>Promise<boolean>;books:Summary[];userId:string|null;onOpen:(id:string)=>void;onCreate:()=>void;onDelete?:(b:{id:string;title:string})=>void;opening:string|null}){
   const [documents,setDocuments]=useState<Summary[]>([]),[error,setError]=useState(''),[query,setQuery]=useState(''),[kind,setKind]=useState('all'),[sort,setSort]=useState('date'),[page,setPage]=useState(0);
   useEffect(()=>{let stopped=false;if(!userId){setDocuments([]);return;}
     fetch('/api/wardrobe/documents',{credentials:'same-origin'}).then(async r=>{if(!r.ok)throw Error('Не вдалося отримати PDF-документи.');return r.json();}).then(data=>{if(!stopped){setDocuments((data.documents||[]).filter((d:Summary)=>d.ownerId===userId));setError('');}}).catch(e=>{if(!stopped)setError(e.message);});return()=>{stopped=true;};
@@ -27,6 +27,7 @@ export function StudioBookDocuments({books,userId,onOpen,onCreate,onDelete,openi
       ] as const).map(([path,label])=><a key={path} className={cls+" block text-cyan-200"} href={"/"+path+"?openDrawings=1"}>Відкрити креслення {label} →</a>)}
     </div>
     <p className="my-2 text-sm text-slate-400">Відкрийте поточну збережену конфігурацію або виберіть готовий проєкт інтер’єру / обміру. Передавайте креслення у «Книга і текст» разом із вихідною конфігурацією; якщо геометрії бракує, її потрібно завершити в конструкторі.</p>
+    <React.Suspense fallback="Ноти…"><ScorePanel open={onScore}/></React.Suspense>
     {!userId?<p>Увійдіть, щоб бачити документи свого акаунта.</p>:<>
       <div className="my-3 flex flex-wrap gap-2"><input className={cls+' min-w-0 flex-1'} aria-label="Знайти книгу або PDF" placeholder="Назва або ID книги / документа" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
         <select className={cls} aria-label="Тип документа" value={kind} onChange={e=>{setKind(e.target.value);setPage(0);}}><option value="all">Усі</option><option value="book">Книги</option><option value="pdf">PDF меблів</option></select>
@@ -50,3 +51,5 @@ export function StudioBookDocuments({books,userId,onOpen,onCreate,onDelete,openi
     </>}
   </section>;
 }
+
+const ScorePanel=React.lazy(()=>import('./ScorePanel'));

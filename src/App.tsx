@@ -1,3 +1,4 @@
+import type { Sheet } from './utils/scoreParts';
 import { aiDraftText } from '../shared/aiTextOrigin';
 import { expressPlanToBook } from './utils/expressBookPlan';
 import type { ExpressWizardPayload } from './components/ExpressWizardView';
@@ -289,6 +290,7 @@ function StudioApp() {
    * повертає стан з адреси (popstate нижче).
    */
   const initialRouteRef = useRef(parseAppPath(window.location.pathname, API_BASE));
+  const [scoreBridge,showScoreBridge]=useState(()=>new URLSearchParams(window.location.search).has('midiParts'));
   const entrySearch = useRef(new URLSearchParams(window.location.search)).current;
   const openImportedBook = entrySearch.get('from') === 'grabfusion' && initialRouteRef.current?.tab === 'editor';
   const grabfusionCharacterId = openImportedBook ? entrySearch.get('grabfusionCharacter') || undefined : undefined;
@@ -1563,7 +1565,7 @@ function StudioApp() {
   // доступно ролям з дозволом canImportBook (admin/writer/translator/
   // designer/publisher; читач і гість — ні, кнопка й модалка для них не
   // рендеряться, а ImportBookModal додатково перевіряє дозвіл сама).
-  const handleImportBook = async (source: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor') => {
+  const handleImportBook = async (source: Book, manifest: BookBackupManifest | null, target?: 'pdf-editor'|'score') => {
     if (!hasPermission(currentRole, 'canImportBook') || source.accessRestricted) return false;
     if (hasUnsavedChanges && !(await persistBook(book))) return false;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
@@ -1584,11 +1586,11 @@ function StudioApp() {
     setActiveChapterId(firstChapter?.id || '');
     setActiveSectionId(firstChapter?.sections[0]?.id || '');
     // Т6.3: «Імпортувати проєкт» — точка запуску опитувальника ролі (§3).
-    if (!importedBook.engineeringDocument && target !== 'pdf-editor') launchOnboarding({ source: 'import_project', projectId: importedBook.id, projectType: 'book', projectTitle: importedBook.title });
+    if (!importedBook.engineeringDocument && !target) launchOnboarding({ source: 'import_project', projectId: importedBook.id, projectType: 'book', projectTitle: importedBook.title });
 
     addLogEntry(
-      'Імпорт книги з ZIP',
-      `Книгу «${importedBook.title}» [ID: ${importedBook.id}] відкрито з резервної копії ZIP` +
+      target==='score'?'Імпорт нот':'Імпорт книги з ZIP',
+      target==='score'?`Створено нотну книгу «${importedBook.title}»`:`Книгу «${importedBook.title}» [ID: ${importedBook.id}] відкрито з резервної копії ZIP` +
         (manifest?.exportedAt ? ` (експортовано ${new Date(manifest.exportedAt).toLocaleString('uk-UA')})` : '') +
         `. Глав: ${importedBook.chapters.length}.`,
       'system',
@@ -1596,7 +1598,7 @@ function StudioApp() {
       importedBook.version
     );
 
-    setSaveToast(importedBook.engineeringDocument ? `Документ «${importedBook.title}» відкрито для редагування.` : `Книгу «${importedBook.title}» успішно відкрито з ZIP!`);
+    setSaveToast(target==='score'?'Нотну книгу створено.':importedBook.engineeringDocument ? `Документ «${importedBook.title}» відкрито для редагування.` : `Книгу «${importedBook.title}» успішно відкрито з ZIP!`);
     setTimeout(() => setSaveToast(null), 4000);
     const role = auth.user?.role ?? currentRole;
     if (target === 'pdf-editor' && importedBook.engineeringDocument) {
@@ -2236,6 +2238,13 @@ function StudioApp() {
     );
   }
 
+  async function importScore(sheet:Sheet){
+    const {scoreBook}=await import('./utils/scoreBook');
+    const base=buildStarterBook({bookId:'BK-SCORE-'+crypto.randomUUID().toUpperCase(),title:sheet.title,author:auth.user?.name||'',role:currentRole});
+    const result=await handleImportBook(await scoreBook(base,sheet),null,'score');
+    if(result&&scoreBridge){showScoreBridge(false);sessionStorage.removeItem('fusion-score-v1')}
+    return result;
+  }
   return (
     <SunLightingProvider theme={theme}>
       <WriterBookProvider book={book}>
@@ -2244,6 +2253,9 @@ function StudioApp() {
       <BlocksOpacityProvider theme={theme}>
       {/* При непрозорих денних блоках не створюємо шари фото. */}
       <StudioBackdrop />
+      {scoreBridge&&<div role="dialog" aria-label="Партії MIDI" className="fixed inset-0 z-[10000] overflow-auto bg-slate-950 text-white p-5"><div className="mx-auto max-w-3xl">
+      <button onClick={()=>showScoreBridge(false)}>Закрити ×</button>
+      <React.Suspense fallback="Ноти…"><ScoreImport bridge open={importScore}/></React.Suspense></div></div>}
 
       {/* Сонечко на сторінках студії: динамічне освітлення + перетягуване
           3D-сонце. У світлій темі дає тіні, у темній — сяйво
@@ -2541,6 +2553,7 @@ function StudioApp() {
         {currentTab === 'editor' && (
           <div className={book.engineeringDocument?'flex-1 min-h-0 min-w-0 overflow-y-auto':'contents'}>
           <div className={book.engineeringDocument?'flex flex-col min-w-0 shrink-0':'contents'}>
+          <React.Suspense fallback={null}><ScoreEdit key={activeSectionId} section={activeSectionId} book={book} update={handleUpdateBook}/></React.Suspense>
           <EditorView
             backupActions={backupActions}
             book={book}
@@ -2579,7 +2592,7 @@ function StudioApp() {
         )}
 
         {currentTab === 'dashboard' && (
-          <DashboardView
+          <DashboardView onScore={importScore}
             backupActions={backupActions}
             onBackupBook={backupAllowed ? handleExportBackup : undefined}
             backupBusy={backupBusy}
@@ -3017,3 +3030,6 @@ function StudioApp() {
     </SunLightingProvider>
   );
 }
+
+const ScoreImport=React.lazy(()=>import('./components/ScorePanel'));
+const ScoreEdit=React.lazy(()=>import('./components/ScorePanel').then(m=>({default:m.EditScore})));

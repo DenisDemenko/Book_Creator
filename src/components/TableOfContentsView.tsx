@@ -37,7 +37,7 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
   onNavigateToSection,
   onSaveBook,
 }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [copied, setCopied] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editTitleValue, setEditTitleValue] = useState<string>('');
@@ -358,12 +358,24 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
 
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               {book.chapters.map((chap, cIdx) => (
-                <div key={chap.id} className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs space-y-1.5">
-                  <div className="flex items-center justify-between text-slate-400 font-mono text-[10px]">
-                    <span>{t('tableOfContents.chapterLabel', { n: String(cIdx + 1) })}</span>
+                <div key={chap.id} className="relative rounded-xl bg-slate-900 border border-slate-800 text-xs overflow-hidden">
+                  <div className="flex flex-wrap items-center gap-2 pl-2.5 pr-1 text-slate-400 font-mono text-[10px]">
+                    <span className="mr-auto">{t('tableOfContents.chapterLabel', { n: String(cIdx + 1) })}</span>
+                    {editingItemId !== chap.id && onNavigateToSection && chap.sections.length > 0 && (
+                      <button
+                        type="button"
+                        aria-label={(lang === 'en' ? 'Open' : 'Відкрити') + ' · ' + chap.title}
+                        onClick={() => onNavigateToSection(chap.id, chap.sections[0].id)}
+                        className="toc-open flex min-h-11 items-center gap-1 rounded-lg px-2 font-sans font-bold text-xs text-cyan-200 after:absolute after:inset-0 after:content-['']"
+                      >
+                        <BookOpen className="w-4 h-4" aria-hidden="true" />
+                        {lang === 'en' ? 'Open' : 'Відкрити'}
+                      </button>
+                    )}
                     <button
+                      type="button"
                       onClick={() => handleStartEditing(chap.id, chap.title)}
-                      className="text-cyan-400 hover:underline flex items-center gap-1"
+                      className="relative z-10 min-h-11 px-1 text-cyan-400 hover:underline flex items-center gap-1"
                     >
                       <Edit3 className="w-3 h-3" />
                       {t('tableOfContents.editBtn')}
@@ -381,7 +393,7 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
                           if (e.key === 'Enter') handleSaveInlineEdit(chap.id, 'chapter');
                           if (e.key === 'Escape') setEditingItemId(null);
                         }}
-                        className="flex-1 p-1.5 rounded-lg bg-slate-950 border border-cyan-400 text-xs text-white"
+                        className="min-w-0 flex-1 p-1.5 rounded-lg bg-slate-950 border border-cyan-400 text-xs text-white"
                       />
                       <button
                         onClick={() => handleSaveInlineEdit(chap.id, 'chapter')}
@@ -391,7 +403,7 @@ export const TableOfContentsView: React.FC<TableOfContentsViewProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <div className="font-bold text-white truncate">{chap.title}</div>
+                    <div className="px-2.5 pb-2.5 font-bold text-white break-words">{chap.title}</div>
                   )}
                 </div>
               ))}

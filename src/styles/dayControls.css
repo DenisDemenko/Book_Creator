@@ -195,3 +195,40 @@ html[data-theme="light"] [data-author-mcp] {
     overflow-wrap: anywhere;
   }
 }
+
+/* The tool dock is portalled to body, outside the editor's themed shell. */
+html[data-theme=light] [data-editor-tool-dock] {
+  --dock-ink: var(--fl-accent, #075745);
+  --dock-edge: var(--fl-line, #cfd9da);
+  background: var(--fl-bg, #ecf1f0) !important;
+  color: var(--dock-ink);
+  border-color: var(--dock-edge) !important;
+  box-shadow: 0 4px 20px #17233226 !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-theme=light] [data-editor-tool-dock] > :first-child {
+  background: var(--fl-tint, #ddf3ea);
+  border-radius: 1rem 1rem 0 0;
+}
+html[data-theme=light] [data-editor-tool-dock] > :first-child span {
+  color: var(--dock-ink) !important;
+}
+html[data-theme=light] [data-editor-tool-dock] :is(button,select,input:not([type=color])) {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  border-color: var(--dock-edge);
+}
+html[data-theme=light] [data-editor-tool-dock] :is(select,input:not([type=color]),[data-book-backup] button) {
+  background-color: var(--fl-paper, white) !important;
+  color: var(--dock-ink) !important;
+  border: 1px solid var(--dock-edge);
+}
+html[data-theme=light] [data-editor-tool-dock] button:disabled {
+  opacity: .58;
+}
+html[data-theme=light] .toc-open {
+  --day-ink: var(--fl-accent, #075745) !important;
+  --day-fill: var(--fl-tint, #ddf3ea) !important;
+}
+.toc-open:focus-visible::after { box-shadow: inset 0 0 0 2px currentColor; border-radius: .75rem; }

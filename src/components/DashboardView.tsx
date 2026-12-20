@@ -45,6 +45,7 @@ interface DashboardViewProps {
   /** Відкрити майстер створення книги (CreateBookModal у власника, App.tsx). */
   onOpenCreateWizard: () => void;
   /** Створити порожню книгу «з нульової планки» й одразу відкрити редактор. */
+  onScore:(s:import('../utils/scoreParts').Sheet)=>Promise<boolean>;
   onCreateBlankBook: () => void;
   /** Відкрити книгу, знайдену локально або отриману з сервера без перезапису. */
   backupActions?: React.ReactNode;
@@ -98,7 +99,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   totalWords,
   onNavigateToTab,
   onOpenCreateWizard,
-  onCreateBlankBook,
+  onScore,onCreateBlankBook,
   backupActions, onBackupBook, backupBusy,
   onOpenExistingBook,
   onDeleteBook,
@@ -426,7 +427,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onOpenCourse={onOpenCourse}
         onCreated={course => course ? myWorks.reload() : setBooksRefresh(n => n + 1)}
       />}
-      <StudioBookDocuments books={serverBooks.filter(b=>b.ownerId===authUser?.id)} userId={authUser?.id??null} opening={openingBookId} onOpen={id=>void handleOpenCloudBook(id)} onDelete={b=>setBookToDelete(b)} onCreate={()=>setCreateChooserOpen(true)}/>
+      <StudioBookDocuments onScore={onScore} books={serverBooks.filter(b=>b.ownerId===authUser?.id)} userId={authUser?.id??null} opening={openingBookId} onOpen={id=>void handleOpenCloudBook(id)} onDelete={b=>setBookToDelete(b)} onCreate={()=>setCreateChooserOpen(true)}/>
       {/* Швидке повернення до книги з іншого пристрою. Чужі книги сервер не віддає. */}
       <section data-testid="existing-book-entry" className="nova-glass-dark rounded-2xl p-5 border border-cyan-500/30">
         <div className="flex items-center gap-2 mb-2">
