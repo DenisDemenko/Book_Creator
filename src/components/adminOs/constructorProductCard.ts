@@ -40,6 +40,7 @@ export function constructorCard(p: any): FurnitureProduct {
       bom: p.snapshot.bom,
       quantities: p.details.quantities || {},
       commercial: p.details.commercial || {},
+      engineering: p.snapshot.engineering ? {...p.snapshot.engineering,files:(p.snapshot.engineering.files||[]).map(({storageKey:_key,...file}:any)=>file)} : undefined,
     },
     updatedAt: p.updatedAt,
   };
